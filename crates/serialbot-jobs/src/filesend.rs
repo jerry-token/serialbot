@@ -16,7 +16,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use serde::Serialize;
-use serialbot_core::Session;
+use serialbot_core::{Cursor, Session};
 
 use crate::xmodem::{self, Modem, ModemError, SessionLink};
 
@@ -130,8 +130,10 @@ impl FileSends {
         modem: Modem,
     ) -> Result<FileSendStatus, String> {
         let (name, data) = read_file(path)?;
+        // The receiver may answer before the job's thread runs.
+        let from = session.end();
         Ok(self.spawn(id, name, data, Some(modem), move |job| {
-            run_modem(&session, job, modem);
+            run_modem(&session, job, modem, from);
         }))
     }
 
@@ -153,6 +155,9 @@ impl FileSends {
             protocol: modem.map(|m| m.name().to_owned()),
             retries: 0,
         }));
+        // Read before the thread exists: a short job may end before this
+        // function returns, and callers wait for `running` to turn false.
+        let started = lock(&status).clone();
         let stop = Arc::new((Mutex::new(false), Condvar::new()));
         let thread = {
             let job = Running {
@@ -166,7 +171,6 @@ impl FileSends {
                 lock(&job.status).running = false;
             })
         };
-        let started = lock(&status).clone();
         lock(&self.jobs).insert(
             id,
             Job {
@@ -283,13 +287,14 @@ fn run(session: &Session, job: &Running, chunk: usize, delay: Duration) {
     session.mark(end.as_deref().unwrap_or("file sent"));
 }
 
-fn run_modem(session: &Session, job: &Running, modem: Modem) {
+/// Sends `job` with `modem`, reading the receiver's answers from `from` on.
+fn run_modem(session: &Session, job: &Running, modem: Modem, from: Cursor) {
     let (name, total) = (&job.name, job.data.len());
     let protocol = modem.name();
     session.mark(&format!(
         "send file {name} ({total} bytes) with {protocol}: waiting for the receiver"
     ));
-    let mut link = SessionLink::new(session, || job.stopped());
+    let mut link = SessionLink::from(session, from, || job.stopped());
     let result = xmodem::send(&mut link, modem, name, &job.data, &mut |sent| {
         lock(&job.status).sent = sent;
     });
@@ -368,6 +373,17 @@ mod tests {
                 EntryKind::Data { .. } => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_job_that_ends_at_once_still_starts_as_running() {
+        // The caller waits for `running` to turn false to say "sent"; a
+        // start that already reads false would leave it waiting forever.
+        let jobs = FileSends::default();
+        for i in 0..2_000 {
+            let started = jobs.spawn(1, "x".into(), vec![1], None, |_| {});
+            assert!(started.running, "attempt {i}");
+        }
     }
 
     #[test]
@@ -543,6 +559,29 @@ mod tests {
             "YMODEM send stopped at 0/3 bytes"
         );
         assert!(jobs.start_modem(1, s, &dir.0.join("none"), modem).is_err());
+    }
+
+    #[test]
+    fn a_receiver_that_answers_at_once_is_not_missed() {
+        // The receiver's first C may come before the job's thread runs; it
+        // is read from the moment the send was started.
+        let dir = TempDir::new("filesend-modem-early");
+        let path = file(&dir, "fw.bin", b"abc");
+        let (s, d) = session();
+        let jobs = FileSends::default();
+        let mut modem = Modem::parse("xmodem").unwrap();
+        modem.start_timeout = Duration::from_millis(300);
+        for i in 0..100 {
+            jobs.start_modem(1, Arc::clone(&s), &path, modem).unwrap();
+            d.send(b"C");
+            wait_until(|| {
+                if !d.take_written().is_empty() {
+                    d.send(&[0x06]);
+                }
+                !jobs.status(1).running
+            });
+            assert_eq!(jobs.status(1).error, None, "attempt {i}");
+        }
     }
 
     #[test]

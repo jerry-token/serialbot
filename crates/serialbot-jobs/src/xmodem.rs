@@ -133,9 +133,16 @@ impl<'a> SessionLink<'a> {
     /// Reads what `session` receives from now on; `stopped` tells whether
     /// the user stopped the transfer.
     pub fn new(session: &'a Session, stopped: impl Fn() -> bool + 'a) -> Self {
+        Self::from(session, session.end(), stopped)
+    }
+
+    /// Like [`SessionLink::new`], reading what `session` received from
+    /// `cursor` on: for a transfer started on another thread, so that a
+    /// receiver answering before that thread runs is not missed.
+    pub fn from(session: &'a Session, cursor: Cursor, stopped: impl Fn() -> bool + 'a) -> Self {
         Self {
             session,
-            cursor: session.end(),
+            cursor,
             pending: VecDeque::new(),
             stopped: Box::new(stopped),
         }
