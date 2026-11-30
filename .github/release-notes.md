@@ -39,6 +39,15 @@ Windows 可能提示「未知发布者」，点「更多信息」→「仍要运
 
 ### New in this release / 本版新增
 
+- **Fixed in beta.7 / beta.7 修复**:
+  - In the frames window, a reply held back for more bytes (for example one with a bad CRC) could appear after the next request; frames now always appear in time order, in the app, in `monitor --decode` and for AI. The frames window also opens on the session you are looking at, not the first one.
+    帧解析窗口里，等待后续字节的应答（比如 CRC 错误的那一帧）可能排在下一条请求之后；现在 App、`monitor --decode` 和 AI 读到的帧都严格按时间排序。帧解析窗口也会打开当前查看的会话，而不是第一个会话。
+  - `serialbot-cli run` said "the device went away" when the port only refused a step (`dtr` on a port without modem lines); it now says that the step failed and why. `signal` on an unplugged device exits with 4, as documented.
+    串口只是拒绝了某一步（比如在没有控制线的端口上执行 `dtr`）时，`serialbot-cli run` 会误报“设备已断开”；现在会说明是哪一步失败、为什么失败。`signal` 遇到设备拔出时，退出码按文档改为 4。
+  - Sending a small file in `open` / `tui` could finish without the "sent" message, and an XMODEM / YMODEM receiver that answered at once could be missed.
+    在 `open` / `tui` 里发送小文件时，可能发完了却不显示“已发送”；XMODEM / YMODEM 接收方立刻应答时，这次应答可能被漏掉。
+  - The AI page showed Claude Desktop's settings twice when Claude Desktop was picked.
+    在 AI 页选中 Claude Desktop 时，它的配置会显示两遍。
 - **beta.6: frames window / 帧解析窗口** (▤ above the log): what a port sends and receives, one message per row, as **Modbus RTU** (function, slave, registers by address, exceptions, CRC checked) or **SLCAN** (CAN ID, DLC, data). A row opens its fields and the bytes each takes; ∿ plots any number field as a curve. Choosing a protocol later still decodes what came before.
   日志上方的 ▤ 打开。端口收发的数据按 **Modbus RTU**（功能码、从站、按地址列出的寄存器、异常码、CRC 校验）或 **SLCAN**（CAN ID、DLC、数据）逐条显示，一行一条消息；点开一行可看各字段及对应字节，点 ∿ 可把任何数值字段画成曲线。先收数据、后选协议，之前的数据也会被解析。
 - **beta.6: your own protocols / 自定义协议**: describe a protocol in a small TOML file (header, length, checksum, fields with names, units and scaling) and write it in the built-in editor (*Edit protocol…*), which decodes pasted bytes as you type and shows mistakes with their line. See [docs/protocols.md](https://github.com/jerry-token/serialbot/blob/main/docs/protocols.md).
