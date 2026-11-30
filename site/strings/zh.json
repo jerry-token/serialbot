@@ -119,5 +119,7 @@
  "shot_sequence": "测试序列：send / expect 脚本运行 200 次，统计通过、失败和耗时。",
  "shot_cli_tui": "serialbot-cli tui：两个串口并排，其中一个带波形图。",
  "shot_cli_ai": "serialbot-cli tui --mcp：列出 AI 做过的操作，以及它正在请求的改动。",
- "shot_cli_decode": "serialbot-cli monitor --decode modbus-rtu：每条消息显示为一行，并自动核对校验和。"
+ "shot_cli_decode": "serialbot-cli monitor --decode modbus-rtu：每条消息显示为一行，并自动核对校验和。",
+ "downloads_label": "已下载 {n} 次",
+ "downloads_total": "所有版本的安装包已从 GitHub 下载 {n} 次（不含 Microsoft Store 的安装量）。"
 }

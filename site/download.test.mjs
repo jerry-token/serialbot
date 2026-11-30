@@ -3,7 +3,7 @@
 // node --test site/
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fillTable, formatSize, pickAssets } from "./download.js";
+import { allReleases, fillDownloads, fillTable, formatSize, pickAssets, totalDownloads } from "./download.js";
 
 const release = {
   tag_name: "v0.1.0-alpha.5",
@@ -59,4 +59,43 @@ test("the table gets links, names, sizes and the tag", () => {
   // No asset: the link to the releases page stays.
   assert.equal(rows[1].link.href, "https://github.com/x/releases");
   assert.equal(line.textContent, "Latest release: v0.1.0-alpha.5");
+});
+
+test("downloads are added up over every release and file", () => {
+  const releases = [
+    { assets: [{ download_count: 40 }, { download_count: 12 }] },
+    { assets: [] },
+    { assets: [{ download_count: 335 }, {}] },
+    {},
+  ];
+  assert.equal(totalDownloads(releases), 387);
+  assert.equal(totalDownloads([]), 0);
+  assert.equal(totalDownloads(undefined), 0);
+});
+
+test("the count is shown in each place, in the page's language", () => {
+  const place = (label) => ({ dataset: { label }, textContent: "", hidden: true });
+  const places = [place("{n} downloads"), place("已下载 {n} 次")];
+  const doc = { querySelectorAll: () => places, documentElement: { lang: "en" } };
+  fillDownloads(doc, 12345);
+  assert.equal(places[0].textContent, "12,345 downloads");
+  assert.equal(places[1].textContent, "已下载 12,345 次");
+  assert.equal(places[0].hidden, false);
+  // Nothing counted (GitHub not reached): the places stay hidden.
+  const hidden = [place("{n} downloads")];
+  fillDownloads({ querySelectorAll: () => hidden, documentElement: { lang: "en" } }, 0);
+  assert.equal(hidden[0].hidden, true);
+});
+
+test("every page of releases is read", async () => {
+  const pages = { 1: Array.from({ length: 100 }, () => ({ assets: [{ download_count: 1 }] })), 2: [{ assets: [{ download_count: 5 }] }] };
+  const asked = [];
+  const fetchJson = async (url) => {
+    asked.push(url);
+    return pages[Number(new URL(url).searchParams.get("page"))] ?? [];
+  };
+  const all = await allReleases(fetchJson);
+  assert.equal(all.length, 101);
+  assert.equal(totalDownloads(all), 105);
+  assert.equal(asked.length, 2);
 });

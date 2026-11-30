@@ -513,6 +513,16 @@ main > section.hero {
   font-variant-numeric: tabular-nums;
 }
 
+.actions .downloads {
+  align-self: center;
+  color: var(--ink-soft);
+  font-size: 15px;
+}
+
+.downloads {
+  font-variant-numeric: tabular-nums;
+}
+
 .release,
 .small {
   color: var(--ink-soft);
