@@ -55,6 +55,7 @@ import {
   RepeatIcon,
   SearchIcon,
 } from "./components/icons";
+import { askFramesSession } from "./framesSession";
 import { type Lang, strings } from "./i18n";
 import { DEFAULT_LIMITS, type Line, Terminal } from "./terminal";
 import { applyAppearance, loadPrefs, resolveLanguage, savePrefs } from "./prefs";
@@ -1218,11 +1219,13 @@ export function App({
                 className="icon-button"
                 aria-label={t.frames}
                 title={t.framesHint}
-                onClick={() =>
+                onClick={() => {
+                  // The frames window shows the session shown here.
+                  askFramesSession(storage, activeId);
                   backend
                     .openFramesWindow(t.framesWindowTitle)
-                    .catch((e: unknown) => setError(errorMessage(e)))
-                }
+                    .catch((e: unknown) => setError(errorMessage(e)));
+                }}
               >
                 <FramesIcon size={16} />
               </button>
