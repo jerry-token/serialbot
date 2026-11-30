@@ -26,18 +26,32 @@ fn free_port() -> u16 {
 
 type Client = RunningService<RoleClient, ClientConfig>;
 
-/// Connects once the server is up.
+/// The token of the server on `port`: tests run side by side, and a client
+/// that reached another test's server (a port taken in between) must be
+/// refused, not served by the wrong fixture.
+fn token_for(port: u16) -> String {
+    format!("{TOKEN}-{port}")
+}
+
+/// Connects once the server is up; each attempt and the whole wait are
+/// bounded, so a server that never answers fails the test instead of
+/// hanging it.
 async fn client(port: u16) -> Client {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let transport = StreamableHttpClientTransport::from_config(
             StreamableHttpClientTransportConfig::with_uri(format!("http://127.0.0.1:{port}/mcp"))
-                .auth_header(TOKEN),
+                .auth_header(token_for(port)),
         );
-        match ClientConfig::default().serve(transport).await {
-            Ok(client) => return client,
-            Err(e) if Instant::now() > deadline => panic!("cannot connect: {e}"),
-            Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+        let attempt = tokio::time::timeout(
+            Duration::from_secs(5),
+            ClientConfig::default().serve(transport),
+        );
+        match attempt.await {
+            Ok(Ok(client)) => return client,
+            Ok(Err(e)) if Instant::now() > deadline => panic!("cannot connect: {e}"),
+            Err(elapsed) if Instant::now() > deadline => panic!("cannot connect: {elapsed}"),
+            _ => tokio::time::sleep(Duration::from_millis(50)).await,
         }
     }
 }
@@ -52,23 +66,74 @@ async fn call(client: &Client, tool: &'static str, args: Value) -> CallToolResul
         .unwrap()
 }
 
+/// Writes a line to standard error (the test output), for when the test
+/// cannot panic.
+fn say(line: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr().lock(), "{line}");
+}
+
+/// How long an agent may take before the test fails instead of waiting.
+const AGENT_LIMIT: Duration = Duration::from_secs(60);
+
 /// Runs `mcp serve <extra>` with the fixture, lets `agent` talk to it, then
-/// stops it with Ctrl+C.
+/// stops it with Ctrl+C, also when the agent failed: a failed assertion in
+/// the agent used to leave the server running and the test hanging. An
+/// agent that takes longer than [`AGENT_LIMIT`] fails the test with what
+/// the server printed; a server that does not stop within 30 s ends the
+/// test process, since a test that hangs is worse than one that fails.
 fn serve_with<F>(fixture: &Fixture, extra: &[&str], agent: impl FnOnce(u16) -> F) -> Ran
 where
     F: std::future::Future<Output = ()>,
 {
     let port = free_port();
     let port_arg = port.to_string();
-    let mut args = vec!["mcp", "serve", "--port", &port_arg, "--token", TOKEN];
+    let token = token_for(port);
+    let mut args = vec!["mcp", "serve", "--port", &port_arg, "--token", &token];
     args.extend_from_slice(extra);
-    std::thread::scope(|scope| {
+    let (ran, finished) = std::thread::scope(|scope| {
         let server = scope.spawn(|| fixture.run(&args));
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        runtime.block_on(agent(port));
+        let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            runtime.block_on(async { tokio::time::timeout(AGENT_LIMIT, agent(port)).await })
+        }));
         fixture.interrupted.store(true, Ordering::Relaxed);
-        server.join().unwrap()
-    })
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !server.is_finished() {
+            if Instant::now() > deadline {
+                say(format_args!(
+                    "mcp serve on port {port} did not stop within 30 s of Ctrl+C"
+                ));
+                std::process::abort();
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        (server.join().unwrap(), finished)
+    });
+    match finished {
+        Ok(Ok(())) => ran,
+        Ok(Err(_)) => {
+            panic!("the agent did not finish within {AGENT_LIMIT:?}; the server said: {ran:?}")
+        }
+        Err(failed) => {
+            say(format_args!("the agent failed; the server said: {ran:?}"));
+            std::panic::resume_unwind(failed)
+        }
+    }
+}
+
+#[test]
+fn a_failing_agent_fails_the_test_instead_of_hanging_it() {
+    let fixture = Fixture::new();
+    let started = Instant::now();
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        serve_with(&fixture, &["--approve", "all"], |port| async move {
+            let _client = client(port).await;
+            panic!("an assertion in the agent failed");
+        })
+    }));
+    assert!(failed.is_err());
+    assert!(started.elapsed() < Duration::from_secs(30));
 }
 
 #[test]
@@ -88,7 +153,7 @@ fn serves_the_tools_and_logs_what_agents_do() {
         client.cancel().await.unwrap();
     });
     assert_eq!(ran.code, 0, "{ran:?}");
-    assert!(ran.out.contains(&format!("token: {TOKEN}")), "{}", ran.out);
+    assert!(ran.out.contains(&format!("token: {TOKEN}-")), "{}", ran.out);
     assert!(ran.out.contains("/mcp"), "{}", ran.out);
     assert!(ran.out.contains("mcp stdio"), "{}", ran.out);
     assert!(ran.err.contains("✓ AI session.open mock0"), "{}", ran.err);
