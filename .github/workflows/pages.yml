@@ -1,14 +1,15 @@
 name: Pages
 
 # The website at https://serialbot.aiany.cc, built from site/ (see
-# site/build.py). Pull requests that touch it are built and tested; main
+# site/build.py). Pull requests that touch it (or the READMEs, checked
+# against each other there) are built and tested; main
 # deploys.
 on:
   push:
     branches: [main]
-    paths: ["site/**", "docs/images/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "docs/images/**", "README*.md", ".github/workflows/pages.yml"]
   pull_request:
-    paths: ["site/**", "docs/images/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "docs/images/**", "README*.md", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 concurrency:

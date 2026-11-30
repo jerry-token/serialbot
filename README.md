@@ -43,10 +43,10 @@ You stay in charge. Every change to a port needs your approval, and every line t
 ## 🏅 What sets it apart
 
 - 🪙 **Fewer tokens.** The waiting and searching happen in SerialBot, not in the model's context: `io.wait_for` returns the matching line, `log.query` only the lines that match, `io.send_and_expect` the reply. Waiting for `boot ok` after a 400-line boot log costs the agent **52 bytes instead of 28 KB** ([measured below](#-fewer-tokens-measured)).
-- 👀 **You see what the agent does.** Agents work on the same sessions as your window; their lines are tagged AI, and changes wait for your OK.
-- 🔗 **One engine, three ways in.** The app, `serialbot-cli` and the MCP server share one core: a test script, a command group or a protocol file made in one works in the others.
-- 🧰 **A full serial tool without AI too**: plots, Modbus / SLCAN and your own protocols decoded, test sequences, XMODEM / YMODEM, a terminal mode for Linux shells, minicom keys in the terminal.
-- 🪶 **Small and native**: Rust and the system's web view, a 4.5 MB Windows installer, no runtime to install. Windows, macOS, Linux and Raspberry Pi.
+- 👀 **You see what the agent does.** Agents work on the same sessions you see in the window. Every line they send is tagged AI, and any change to a port waits for your OK.
+- 🔗 **One engine, three ways in.** The app, the command-line `serialbot-cli` and the MCP server share one core, so a test script, command group or protocol file made in one works in the other two.
+- 🧰 **A complete serial tool, even without AI**: live plots, test sequences and XMODEM / YMODEM transfers; decoding for Modbus, SLCAN and your own protocols; a terminal mode for logging in to Linux shells; and a command-line version, `serialbot-cli`, whose keys work like minicom's.
+- 🪶 **Small and native**: built with Rust and the system's own web view, with a 4.5 MB Windows installer and no runtime to install. It runs on Windows, macOS, Linux and the Raspberry Pi.
 - 🔒 **Local and off by default**: no account; the MCP server stays off until you turn it on, listens on this computer only and needs a token.
 
 ## ✨ Features
@@ -244,7 +244,7 @@ serialbot-cli monitor /dev/ttyUSB0 --decode modbus-rtu # one line per message (s
 serialbot-cli signal /dev/ttyUSB0 dtr=0 100ms dtr=1   # DTR/RTS steps, BREAK
 serialbot-cli run /dev/ttyUSB0 boot.txt               # a script: send, expect, wait, dtr, rts, mark …
 serialbot-cli run /dev/ttyUSB0 boot.txt --runs 100  # 100 runs, then the tally (--keep-going)
-serialbot-cli open /dev/ttyUSB0 -b 921600             # interactive terminal, minicom keys (Ctrl+A Z)
+serialbot-cli open /dev/ttyUSB0 -b 921600             # interactive terminal with minicom's keys (Ctrl+A Z lists them)
 serialbot-cli tui /dev/ttyUSB0 /dev/ttyUSB1           # full screen: several ports, waveform, AI panel
 serialbot-cli mcp serve                               # MCP server without the app; asks in the terminal
 ```
@@ -262,7 +262,7 @@ serialbot-cli mcp serve                               # MCP server without the a
 
 </details>
 
-- **`open`** replaces minicom/picocom: the same `Ctrl+A` letters (`X` quit, `L` log, `S` send a file, `1`/`2` DTR/RTS …), an input box with history and Ctrl+R, `/` commands with Tab completion, raw mode for shells and vim, and reconnecting when the device comes back. Piped, it turns into a plain pipe.
+- **`open`** replaces minicom/picocom: the same `Ctrl+A` letters (`X` quit, `L` log, `S` send a file, `1`/`2` DTR/RTS …), an input box with history and Ctrl+R, `/` commands with Tab completion, raw mode for shells and vim, and reconnecting when the device comes back. When its input or output is piped, it acts as a plain pipe.
 - **`tui`** shows up to four sessions side by side or stacked (`Ctrl+A |`, `Ctrl+A -`, `Ctrl+A ←/→`, mouse), with a session list and scrollback. `Ctrl+A V` draws a waveform of the numbers in the data (`name=value`, number columns, `--plot 'temp=([0-9.]+)'`, or `--plot justfloat` for VOFA+ frames), up to six curves told apart by color *and* point shape. `--mcp` adds the AI panel, where an agent's changes are allowed with `y`/`s` or refused with `n`. `/groups <file>` shows the app's exported command groups.
 - **`mcp serve`** keeps its token in `cli.json` next to the app's settings; `mcp stdio` is the bridge for Claude Desktop, to `mcp serve` or, if it is not running, the app.
 - Exit codes for scripts: 0 ok, 1 timeout, 2 bad arguments, 3 port busy or missing, 4 device gone.

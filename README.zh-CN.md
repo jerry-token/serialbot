@@ -43,10 +43,10 @@ SerialBot 补上的就是这一环，让 Agent 直接面对设备：
 ## 🏅 有什么不一样
 
 - 🪙 **更省 token。** 等待和查找在 SerialBot 里完成，不占大模型的上下文：`io.wait_for` 只返回匹配的那一行，`log.query` 只返回命中的行，`io.send_and_expect` 只返回回复。在 400 行启动日志之后等 `boot ok`，AI 只需读 **52 字节，而不是 28 KB**（[实测见下](#-更省-token实测数据)）。
-- 👀 **AI 做了什么你都看得见。** AI 和你的窗口用的是同一批会话；它发的行带 AI 标记，改动要等你同意。
-- 🔗 **一个内核，三种用法。** 桌面应用、`serialbot-cli` 和 MCP 服务共用同一个核心：在一处写的测试脚本、命令组、协议文件，在另外两处都能用。
-- 🧰 **不用 AI 也是完整的串口工具**：波形图、Modbus / SLCAN 和自定义协议解析、测试序列、XMODEM / YMODEM、能登录 Linux shell 的终端模式、命令行里的 minicom 快捷键。
-- 🪶 **小巧、原生**：Rust 加系统自带的 WebView，Windows 安装包约 4.5 MB，无需安装运行时。支持 Windows、macOS、Linux 和树莓派。
+- 👀 **AI 做了什么你都看得见。** AI 和你在窗口里操作的是同一批会话；它发出的每一行都带 AI 标记，改动串口前要先经过你同意。
+- 🔗 **一个内核，三种用法。** 桌面应用、命令行版 `serialbot-cli` 和 MCP 服务共用同一个核心：在其中一处编写的测试脚本、命令组和协议文件，另外两处也能直接使用。
+- 🧰 **不用 AI，也是一款完整的串口工具**：支持波形图、测试序列和 XMODEM / YMODEM 传输；能解析 Modbus、SLCAN 和自定义协议；终端模式可以登录 Linux shell；命令行版 `serialbot-cli` 的快捷键与 minicom 兼容。
+- 🪶 **小巧、原生**：基于 Rust 和系统自带的 WebView 开发，Windows 安装包约 4.5 MB，无需另装运行时。支持 Windows、macOS、Linux 和树莓派。
 - 🔒 **本地优先、默认关闭**：无需注册账号；MCP 服务默认不开，开启后只监听本机，并且必须带 token。
 
 ## ✨ 特性
@@ -56,7 +56,7 @@ SerialBot 补上的就是这一环，让 Agent 直接面对设备：
 - 💻 Windows、macOS（Apple Silicon 和 Intel）、Linux（x64 和 arm64，包括树莓派）。
 
 **连接**
-- 🗂️ 多个串口同时打开：每个一个标签页，各自有日志和收发计数；双击标签（或点 ⧉）可把该串口放到独立窗口里查看。关闭串口只停止收发，标签页和日志保留，再次打开会接着记录；标签上的 × 才关闭标签页。
+- 🗂️ 多个串口同时打开：每个串口一个标签页，各自有日志和收发计数；双击标签（或点 ⧉）可把该串口放到独立窗口里查看。关闭串口只停止收发，标签页和日志保留，再次打开会接着记录；标签上的 × 才关闭标签页。
 - 🌐 除了串口，还支持 TCP 客户端、TCP 服务端（可同时连多个客户端，发送时发给所有客户端，日志里标明谁发的）和 UDP，在连接栏最左边选择类型。
 - 🔁 拔掉串口再插上，会话自动接上；串口列表随插拔刷新。
 - 🎛️ DTR / RTS 开关，CTS / DSR / RI / CD 指示灯，**BRK** 发送 BREAK，**⏱** 执行带时间的 DTR/RTS 时序（例如复位脉冲 `DTR=0 RTS=1, 100, RTS=0`），每次变化都记在日志里。
@@ -80,8 +80,8 @@ SerialBot 补上的就是这一环，让 Agent 直接面对设备：
 
 **AI 能用，你说了算**
 - 🤖 内置 MCP 服务：Claude Code、Claude Desktop 等 AI 工具可以列出和打开串口、收发数据、等待回复、控制 DTR / RTS，用的就是你在窗口里看到的会话。智能体还能直接读取解析好的数据（`io.read` 加 `decode`：Modbus RTU、SLCAN 或你的自定义协议文件），看到的是字段和校验结果，不用自己数字节。
-- ✅ AI 发送数据、切换信号线、打开/关闭/改配置串口之前，SerialBot 会先问你：**允许一次**、**本会话都允许**或**拒绝**（60 秒不处理自动拒绝）。
-- 🟣 AI 做的每件事在日志里都带 **AI** 标记；在状态栏关掉 **允许 AI**，这个会话就不让 AI 碰。
+- ✅ AI 要发送数据、切换信号线，或者打开、关闭、重新配置串口之前，SerialBot 会先问你：**允许一次**、**本会话都允许**或**拒绝**（60 秒不处理自动拒绝）。
+- 🟣 AI 做的每件事在日志里都带 **AI** 标记；在状态栏关掉 **允许 AI**，AI 就不能再操作这个会话。
 - 🔒 MCP 服务默认关闭，默认只监听 `127.0.0.1`，始终需要令牌；需要时也可以开放给局域网 (`0.0.0.0`)。
 
 **用着顺手**
@@ -207,7 +207,7 @@ Windows 上 command 填 `serialbot.exe` 的路径（安装版或免安装版都�
 | `io.signals` | 设置 DTR / RTS，读取 CTS / DSR / RI / CD |
 | `session.close` | 关闭会话的端口；会话和日志保留，方便回看，再次 `session.open` 同一端口会接着记录 |
 | `session.release` / `session.reopen` | 把端口让给其他工具（如烧录器）再取回，日志接着记 |
-| `session.configure` | 不断开修改波特率 |
+| `session.configure` | 不断开连接，直接修改波特率 |
 | `log.mark` / `log.query` | 插入命名标记；汇总或搜索标记之后的日志 |
 | `command.list` / `command.call` | 其余命令：改别名、自动重连、发送 BREAK |
 
@@ -221,7 +221,7 @@ AI 如果把整段日志读一遍只为找一行，每个字节都要算 token�
 | 找出这段日志里的 3 行错误 | 28,143 字节 | `log.query` 加匹配条件：**787 字节** |
 | 发送 `version` 拿到固件版本 | 先 `io.write`，再反复读到回复为止 | `io.send_and_expect`：**53 字节**，1 次调用 |
 
-每次读取都会返回游标，下一次从上次停下的地方接着读，不必从头再来。解析后的帧（`io.read` 加 `decode`）是例外：字段名和数值比十六进制占地方（20 次 Modbus 轮询：十六进制 4 KB，解析后 23 KB）。它多花一些 token，换来的是大模型不用自己数字节、算 CRC，而这恰恰是它最容易出错的地方。
+每次读取都会返回游标，下一次从上次停下的地方接着读，不必从头再来。解析后的帧（`io.read` 加 `decode`）是例外：字段名和数值比十六进制占地方（20 次 Modbus 轮询：十六进制 4 KB，解析后 23 KB）。这样会多花一些 token，但大模型不必自己数字节、算 CRC，而这恰恰是它最容易出错的地方。
 
 ## ⌨️ 命令行版：serialbot-cli
 
@@ -244,9 +244,9 @@ serialbot-cli monitor /dev/ttyUSB0 --decode modbus-rtu # 每条消息一行（�
 serialbot-cli signal /dev/ttyUSB0 dtr=0 100ms dtr=1   # DTR/RTS 时序、BREAK
 serialbot-cli run /dev/ttyUSB0 boot.txt               # 脚本：send、expect、wait、dtr、rts、mark……
 serialbot-cli run /dev/ttyUSB0 boot.txt --runs 100  # 跑 100 轮后打印统计（--keep-going）
-serialbot-cli open /dev/ttyUSB0 -b 921600             # 交互终端，按键兼容 minicom（Ctrl+A Z）
+serialbot-cli open /dev/ttyUSB0 -b 921600             # 交互终端，快捷键与 minicom 兼容（Ctrl+A Z 查看）
 serialbot-cli tui /dev/ttyUSB0 /dev/ttyUSB1           # 全屏界面：多串口分屏、波形图、AI 面板
-serialbot-cli mcp serve                               # 不开 App 的 MCP 服务，在终端里确认
+serialbot-cli mcp serve                               # 不打开 App 也能运行 MCP 服务，在终端里确认 AI 的操作
 ```
 
 | `tui`：两个串口，其中一个带波形 | `tui --mcp`：AI 面板里的操作 |
@@ -262,9 +262,9 @@ serialbot-cli mcp serve                               # 不开 App 的 MCP 服�
 
 </details>
 
-- **`open`** 可以替代 minicom/picocom：`Ctrl+A` 加字母的含义相同（`X` 退出、`L` 保存日志、`S` 发送文件、`1`/`2` DTR/RTS……），输入框支持历史和 Ctrl+R 搜索，`/` 命令可按 Tab 补全，原始模式可跑 shell 和 vim，设备拔插后自动重连。输出被管道接走时变成纯管道。
-- **`tui`** 最多同时显示四个会话，可左右或上下分屏（`Ctrl+A |`、`Ctrl+A -`、`Ctrl+A ←/→`、鼠标），带会话列表和回看。`Ctrl+A V` 把数据里的数值画成波形（`name=value`、数字列，`--plot 'temp=([0-9.]+)'`，或用 `--plot justfloat` 读 VOFA+ 帧），最多 6 条曲线，用颜色**和**点形区分。`--mcp` 打开 AI 面板，按 `y`/`s` 允许、`n` 拒绝智能体的修改操作。`/groups <文件>` 显示 App 导出的命令分组。
-- **`mcp serve`** 的 token 保存在 App 设置旁边的 `cli.json`；`mcp stdio` 是给 Claude Desktop 用的桥接，连到 `mcp serve`，没有运行时连到 App。
+- **`open`** 可以替代 minicom/picocom：`Ctrl+A` 加字母的含义相同（`X` 退出、`L` 保存日志、`S` 发送文件、`1`/`2` DTR/RTS……），输入框支持历史和 Ctrl+R 搜索，`/` 命令可按 Tab 补全，原始模式可跑 shell 和 vim，设备拔插后自动重连。输出重定向到管道时，它就是一个普通的管道。
+- **`tui`** 最多同时显示四个会话，可左右或上下分屏（`Ctrl+A |`、`Ctrl+A -`、`Ctrl+A ←/→`、鼠标），并带会话列表和历史回看。`Ctrl+A V` 把数据里的数值画成波形（`name=value`、数字列，`--plot 'temp=([0-9.]+)'`，或用 `--plot justfloat` 读 VOFA+ 帧），最多 6 条曲线，用颜色**和**点形区分。`--mcp` 打开 AI 面板，按 `y`/`s` 允许、`n` 拒绝智能体的修改操作。`/groups <文件>` 显示 App 导出的命令分组。
+- **`mcp serve`** 的 token 保存在 App 设置旁边的 `cli.json`；`mcp stdio` 是给 Claude Desktop 用的桥接，优先连到 `mcp serve`，它没有运行时再连到 App。
 - 退出码便于写脚本：0 成功、1 超时、2 参数错误、3 串口被占用或不存在、4 设备断开。
 - 提示文字跟随系统语言（中文或英文）。`serialbot-cli completions bash|zsh|fish|powershell` 输出命令补全脚本。
 

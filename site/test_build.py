@@ -36,6 +36,31 @@ class BuildTest(unittest.TestCase):
             if isinstance(value, (list, dict)):
                 self.assertEqual(len(value), len(zh[key]), key)
 
+    def test_both_readmes_say_the_same_things(self):
+        # The Chinese README is a translation: section by section it has as
+        # many headings, list items, images and code blocks as the English
+        # one, so neither can grow or lose a point on its own.
+        def outline(name):
+            text = (SITE.parent / name).read_text(encoding="utf-8")
+            text = re.sub(r"```.*?```", "```", text, flags=re.S)
+            sections, current = [], None
+            for line in text.splitlines():
+                if line.startswith("#"):
+                    current = {"level": len(line) - len(line.lstrip("#")), "items": 0, "code": 0}
+                    sections.append(current)
+                elif current is not None:
+                    current["items"] += bool(re.match(r"\s*(- |\d+\. )", line))
+                    current["code"] += line.strip() == "```"
+            images = re.findall(r'src="(docs/images/[^"]+)"', text)
+            return sections, images
+
+        en, en_images = outline("README.md")
+        zh, zh_images = outline("README.zh-CN.md")
+        self.assertEqual(len(en), len(zh), "number of headings")
+        for i, (e, z) in enumerate(zip(en, zh)):
+            self.assertEqual(e, z, f"section {i + 1}")
+        self.assertEqual(en_images, zh_images)
+
     def test_pages_are_complete(self):
         for lang, page in self.pages.items():
             text = page.read_text(encoding="utf-8")

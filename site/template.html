@@ -132,7 +132,7 @@
   <p>{{cli_intro}}</p>
   <pre><code>serialbot-cli ports
 serialbot-cli send /dev/ttyUSB0 AT --expect OK
-serialbot-cli open /dev/ttyUSB0 -b 921600       # Ctrl+A Z: keys, as in minicom
+serialbot-cli open /dev/ttyUSB0 -b 921600       # minicom's keys; Ctrl+A Z lists them
 serialbot-cli tui /dev/ttyUSB0 /dev/ttyUSB1 --plot 'temp=([0-9.]+)' --mcp
 serialbot-cli monitor /dev/ttyUSB0 --decode modbus-rtu
 serialbot-cli run /dev/ttyUSB0 boot.txt --runs 100   # a script, 100 times</code></pre>
