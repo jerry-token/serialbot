@@ -33,6 +33,7 @@
   <a class="brand" href="{{root}}{{home}}"><img src="{{root}}images/icon.png" alt="" width="28" height="28">SerialBot</a>
   <nav aria-label="{{nav_label}}">
     <a href="#verify">{{nav_why}}</a>
+    <a href="#edge">{{nav_edge}}</a>
     <a href="#features">{{nav_features}}</a>
     <a href="#download">{{nav_download}}</a>
     <a href="{{other_lang_href}}" hreflang="{{other_lang}}" lang="{{other_lang}}">{{other_lang_name}}</a>
@@ -87,6 +88,20 @@
   </figure>
 </section>
 
+<section id="edge" class="features edge">
+  <h2>{{edge_title}}</h2>
+  <dl>{{edge_items}}</dl>
+  <h3>{{tokens_title}}</h3>
+  <p class="intro">{{tokens_intro}}</p>
+  <div class="scroll">
+  <table class="tokens">
+    <thead><tr><th>{{tokens_task}}</th><th>{{tokens_read_all}}</th><th>{{tokens_tool}}</th></tr></thead>
+    <tbody>{{tokens_rows}}</tbody>
+  </table>
+  </div>
+  <p class="small">{{tokens_note}}</p>
+</section>
+
 <section id="features" class="features">
   <h2>{{features_title}}</h2>
   <dl>{{features}}</dl>
@@ -99,6 +114,8 @@
     <figure><picture><source srcset="{{root}}images/windows.webp" type="image/webp"><img src="{{root}}images/windows.png" width="1496" height="926" alt="{{shot_windows}}" loading="lazy"></picture><figcaption>{{shot_windows}}</figcaption></figure>
     <figure><picture><source srcset="{{root}}images/plot-dark.webp" type="image/webp"><img src="{{root}}images/plot-dark.png" width="1000" height="700" alt="{{shot_plot}}" loading="lazy"></picture><figcaption>{{shot_plot}}</figcaption></figure>
     <figure><picture><source srcset="{{root}}images/tty-dark.webp" type="image/webp"><img src="{{root}}images/tty-dark.png" width="1000" height="700" alt="{{shot_tty}}" loading="lazy"></picture><figcaption>{{shot_tty}}</figcaption></figure>
+    <figure><picture><source srcset="{{root}}images/frames-dark.webp" type="image/webp"><img src="{{root}}images/frames-dark.png" width="1000" height="700" alt="{{shot_frames}}" loading="lazy"></picture><figcaption>{{shot_frames}}</figcaption></figure>
+    <figure><picture><source srcset="{{root}}images/sequence-dark.webp" type="image/webp"><img src="{{root}}images/sequence-dark.png" width="1000" height="700" alt="{{shot_sequence}}" loading="lazy"></picture><figcaption>{{shot_sequence}}</figcaption></figure>
   </div>
 </section>
 
@@ -117,7 +134,13 @@
 serialbot-cli send /dev/ttyUSB0 AT --expect OK
 serialbot-cli open /dev/ttyUSB0 -b 921600       # Ctrl+A Z: keys, as in minicom
 serialbot-cli tui /dev/ttyUSB0 /dev/ttyUSB1 --plot 'temp=([0-9.]+)' --mcp
-serialbot-cli run /dev/ttyUSB0 boot.txt          # send, expect, wait, dtr, rts …</code></pre>
+serialbot-cli monitor /dev/ttyUSB0 --decode modbus-rtu
+serialbot-cli run /dev/ttyUSB0 boot.txt --runs 100   # a script, 100 times</code></pre>
+  <div class="gallery">
+    <figure><picture><source srcset="{{root}}images/cli-tui.webp" type="image/webp"><img src="{{root}}images/cli-tui.png" width="1038" height="630" alt="{{shot_cli_tui}}" loading="lazy"></picture><figcaption>{{shot_cli_tui}}</figcaption></figure>
+    <figure><picture><source srcset="{{root}}images/cli-tui-ai.webp" type="image/webp"><img src="{{root}}images/cli-tui-ai.png" width="1038" height="630" alt="{{shot_cli_ai}}" loading="lazy"></picture><figcaption>{{shot_cli_ai}}</figcaption></figure>
+    <figure><picture><source srcset="{{root}}images/cli-monitor-decode.webp" type="image/webp"><img src="{{root}}images/cli-monitor-decode.png" width="1038" height="630" alt="{{shot_cli_decode}}" loading="lazy"></picture><figcaption>{{shot_cli_decode}}</figcaption></figure>
+  </div>
   <p>{{cli_then}}</p>
 </section>
 

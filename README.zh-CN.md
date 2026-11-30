@@ -40,6 +40,15 @@ SerialBot 补上的就是这一环，让 Agent 直接面对设备：
 
 **SerialBot 只负责传数据，知识由你的 Skill 提供。** SerialBot 在设备和大模型之间转发原始数据，附带时间戳、标记和等待能力，不多做一件事。要执行哪些步骤、按什么顺序、某行日志意味着什么，取决于具体的芯片、板子和项目：数据手册、启动流程、错误码、团队约定。这些知识应该放在你自己的仓库里，写成 Skill（例如 Claude Code 的 Skill 或 `CLAUDE.md`），方便版本管理，也方便和团队共享。
 
+## 🏅 有什么不一样
+
+- 🪙 **更省 token。** 等待和查找在 SerialBot 里完成，不占大模型的上下文：`io.wait_for` 只返回匹配的那一行，`log.query` 只返回命中的行，`io.send_and_expect` 只返回回复。在 400 行启动日志之后等 `boot ok`，AI 只需读 **52 字节，而不是 28 KB**（[实测见下](#-更省-token实测数据)）。
+- 👀 **AI 做了什么你都看得见。** AI 和你的窗口用的是同一批会话；它发的行带 AI 标记，改动要等你同意。
+- 🔗 **一个内核，三种用法。** 桌面应用、`serialbot-cli` 和 MCP 服务共用同一个核心：在一处写的测试脚本、命令组、协议文件，在另外两处都能用。
+- 🧰 **不用 AI 也是完整的串口工具**：波形图、Modbus / SLCAN 和自定义协议解析、测试序列、XMODEM / YMODEM、能登录 Linux shell 的终端模式、命令行里的 minicom 快捷键。
+- 🪶 **小巧、原生**：Rust 加系统自带的 WebView，Windows 安装包约 4.5 MB，无需安装运行时。支持 Windows、macOS、Linux 和树莓派。
+- 🔒 **本地优先、默认关闭**：无需注册账号；MCP 服务默认不开，开启后只监听本机，并且必须带 token。
+
 ## ✨ 特性
 
 **轻量，哪里都能用**
@@ -84,29 +93,40 @@ SerialBot 补上的就是这一环，让 Agent 直接面对设备：
 
 | 深色主题 | 浅色主题 |
 |:---:|:---:|
-| <img src="docs/images/terminal-dark.png" alt="深色主题的终端页：AI 发送的命令带 AI 标记，旁边是从命令列表发送的命令；行号、Δt、收藏的行和命令列表；gps 标签的蓝点表示有新数据"> | <img src="docs/images/terminal-light.png" alt="浅色主题的终端页"> |
+| <img src="docs/images/terminal-dark.png" alt="深色主题的终端页：AI 发送的命令带 AI 标记，旁边是从命令列表发送的命令；行号、Δt、高亮的关键词和 Demo board 命令组"> | <img src="docs/images/terminal-light.png" alt="浅色主题的终端页"> |
+
+| 🧩 帧解析窗口 | ✏️ 自定义协议 |
+|:---:|:---:|
+| <img src="docs/images/frames-dark.png" alt="帧解析窗口：Modbus RTU 请求和应答每条一行，CRC 错误的应答有标记，选中应答的字段，两个寄存器画成曲线"> | <img src="docs/images/protocol-editor-dark.png" alt="协议编辑器：左边是 TOML 描述，右边粘贴的两帧实时解析，一帧校验正确、一帧校验错误"> |
+| **🧪 测试序列** | **📈 波形图** |
+| <img src="docs/images/sequence-dark.png" alt="测试序列面板：send / expect 脚本运行 200 次，第 59 次进行中，通过 58 次、失败 0 次，以及耗时"> | <img src="docs/images/plot-dark.png" alt="日志中的温度、湿度实时画成曲线，每条曲线独立缩放，下方显示光标处的数值"> |
 
 **🪟 多个串口并排查看**：双击标签，把该串口放到独立窗口里。
 
 <img src="docs/images/windows.png" alt="主窗口显示 GPS 端口，esp32 在独立窗口中，带日志、工具栏和发送框">
 
-| 📈 波形图 | 🖥️ 终端模式 |
+| 🖥️ 终端模式 | 📋 命令列表独立窗口 |
 |:---:|:---:|
-| <img src="docs/images/plot-dark.png" alt="日志中的温度、湿度、气压实时画成曲线，每条曲线独立缩放，下方显示光标处的数值"> | <img src="docs/images/tty-dark.png" alt="终端模式：在开发板 shell 里用 vim 编辑 Zephyr 的 main.c"> |
-| **📋 命令列表独立窗口** | **❓ 帮助页** |
-| <img src="docs/images/command-window.png" alt="主窗口旁边是命令窗口，把 Demo board 组的命令发往 esp32"> | <img src="docs/images/help-dark.png" alt="帮助页：用途、快速上手和各个按钮的作用"> |
+| <img src="docs/images/tty-dark.png" alt="终端模式：在开发板 shell 里用 vim 编辑 Zephyr 的 main.c"> | <img src="docs/images/command-window.png" alt="主窗口旁边是命令窗口，把 Demo board 组的命令发往 esp32"> |
 
 <details>
 <summary>✅ AI 操作前的确认弹窗</summary>
 
-<img src="docs/images/approval.png" width="800" alt="弹窗：AI 想向 /tmp/ttyA 写入 version；允许、本会话都允许、拒绝">
+<img src="docs/images/approval.png" width="800" alt="浅色主题下的弹窗：AI 想向 /tmp/ttyESP 发送 version 并等待固件版本；允许、本会话都允许、拒绝">
 
 </details>
 
 <details>
 <summary>🤖 AI 页：MCP 服务设置</summary>
 
-<img src="docs/images/ai-dark.png" width="800" alt="AI 页：启用 MCP 服务、确认设置、允许访问为仅本机，以及 Claude Code 和 Claude Desktop 的配置">
+<img src="docs/images/ai-dark.png" width="800" alt="AI 页：启用 MCP 服务、确认设置、允许访问为仅本机、Claude Code 命令，以及在“连接客户端”里选中 Claude Desktop 后显示的默认文件和要复制的配置">
+
+</details>
+
+<details>
+<summary>❓ 帮助页</summary>
+
+<img src="docs/images/help-dark.png" width="800" alt="帮助页：用途、快速上手和各个按钮的作用">
 
 </details>
 
@@ -191,6 +211,18 @@ Windows 上 command 填 `serialbot.exe` 的路径（安装版或免安装版都�
 | `log.mark` / `log.query` | 插入命名标记；汇总或搜索标记之后的日志 |
 | `command.list` / `command.call` | 其余命令：改别名、自动重连、发送 BREAK |
 
+### 🪙 更省 token：实测数据
+
+AI 如果把整段日志读一遍只为找一行，每个字节都要算 token。SerialBot 的工具自己完成等待和查找，只把结果交给 AI。下面是各工具 JSON 返回的大小，测试对象是一块模拟开发板，启动日志 401 行、27 KB（约 4 字节 ≈ 1 个 token）：
+
+| AI 想要…… | 全部读一遍（`io.read`） | 用对应的工具 |
+|---|---|---|
+| 知道板子何时打印了 `boot ok` | 28,143 字节（约 7,000 token），3 次调用 | `io.wait_for`：**52 字节**，1 次调用 |
+| 找出这段日志里的 3 行错误 | 28,143 字节 | `log.query` 加匹配条件：**787 字节** |
+| 发送 `version` 拿到固件版本 | 先 `io.write`，再反复读到回复为止 | `io.send_and_expect`：**53 字节**，1 次调用 |
+
+每次读取都会返回游标，下一次从上次停下的地方接着读，不必从头再来。解析后的帧（`io.read` 加 `decode`）是例外：字段名和数值比十六进制占地方（20 次 Modbus 轮询：十六进制 4 KB，解析后 23 KB）。它多花一些 token，换来的是大模型不用自己数字节、算 CRC，而这恰恰是它最容易出错的地方。
+
 ## ⌨️ 命令行版：serialbot-cli
 
 `serialbot-cli` 是不带窗口的 SerialBot，适合 SSH、脚本和 CI。它单独发布在 [Releases 页面](https://github.com/jerry-token/serialbot/releases)（App 安装包里不含）：
@@ -216,6 +248,19 @@ serialbot-cli open /dev/ttyUSB0 -b 921600             # 交互终端，按键兼
 serialbot-cli tui /dev/ttyUSB0 /dev/ttyUSB1           # 全屏界面：多串口分屏、波形图、AI 面板
 serialbot-cli mcp serve                               # 不开 App 的 MCP 服务，在终端里确认
 ```
+
+| `tui`：两个串口，其中一个带波形 | `tui --mcp`：AI 面板里的操作 |
+|:---:|:---:|
+| <img src="docs/images/cli-tui.png" alt="serialbot-cli tui：会话列表、esp32 开发板的日志和下方的温湿度波形，第二个窗格是 GPS 串口的 NMEA 语句"> | <img src="docs/images/cli-tui-ai.png" alt="serialbot-cli tui --mcp：AI 面板列出两次已允许的 send_and_expect，并在询问一次写入 reboot；这些命令在日志里带 AI 标记"> |
+| **`monitor --decode modbus-rtu`** | **`run --runs 5`** |
+| <img src="docs/images/cli-monitor-decode.png" alt="serialbot-cli monitor 加 --decode modbus-rtu：每条 Modbus 消息一行，含功能码、从站、寄存器和原始字节，CRC 错误的标为叉号"> | <img src="docs/images/cli-run.png" alt="serialbot-cli run 加 --runs 5：每轮每一步及其耗时，最后是运行 5 次、通过 5 次、失败 0 次和耗时统计"> |
+
+<details>
+<summary>⌨️ <code>open</code>：交互式终端</summary>
+
+<img src="docs/images/cli-open.png" width="800" alt="serialbot-cli open 加 --time：带时间戳的开发板启动日志和回复，输入框里敲的命令以箭头显示，底部是状态行">
+
+</details>
 
 - **`open`** 可以替代 minicom/picocom：`Ctrl+A` 加字母的含义相同（`X` 退出、`L` 保存日志、`S` 发送文件、`1`/`2` DTR/RTS……），输入框支持历史和 Ctrl+R 搜索，`/` 命令可按 Tab 补全，原始模式可跑 shell 和 vim，设备拔插后自动重连。输出被管道接走时变成纯管道。
 - **`tui`** 最多同时显示四个会话，可左右或上下分屏（`Ctrl+A |`、`Ctrl+A -`、`Ctrl+A ←/→`、鼠标），带会话列表和回看。`Ctrl+A V` 把数据里的数值画成波形（`name=value`、数字列，`--plot 'temp=([0-9.]+)'`，或用 `--plot justfloat` 读 VOFA+ 帧），最多 6 条曲线，用颜色**和**点形区分。`--mcp` 打开 AI 面板，按 `y`/`s` 允许、`n` 拒绝智能体的修改操作。`/groups <文件>` 显示 App 导出的命令分组。
