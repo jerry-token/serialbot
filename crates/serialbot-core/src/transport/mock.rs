@@ -43,6 +43,29 @@ fn lock(state: &Shared) -> MutexGuard<'_, DeviceState> {
 /// `read_timeout` is how long [`TransportReader::read`] waits for data
 /// before returning `Ok(0)`.
 pub fn connection(name: &str, read_timeout: Duration) -> (Connection, MockDevice) {
+    connection_with(
+        name,
+        read_timeout,
+        Capabilities {
+            output_signals: true,
+            manual_rts: true,
+            input_signals: true,
+            send_break: true,
+            live_baud_rate: true,
+        },
+    )
+}
+
+/// Like [`connection`], with only `capabilities`: a missing one makes the
+/// matching call fail with [`TransportError::Unsupported`] (DTR/RTS without
+/// `output_signals`, line states without `input_signals`, BREAK without
+/// `send_break`, a baud rate change without `live_baud_rate`), as on a TCP
+/// socket. `manual_rts` is enforced by the session, not here.
+pub fn connection_with(
+    name: &str,
+    read_timeout: Duration,
+    capabilities: Capabilities,
+) -> (Connection, MockDevice) {
     let (tx, rx) = mpsc::channel();
     let state: Shared = Arc::new(Mutex::new(DeviceState {
         baud_rate: 115_200,
@@ -51,13 +74,7 @@ pub fn connection(name: &str, read_timeout: Duration) -> (Connection, MockDevice
     let info = TransportInfo {
         kind: TransportKind::Mock,
         name: name.to_owned(),
-        capabilities: Capabilities {
-            output_signals: true,
-            manual_rts: true,
-            input_signals: true,
-            send_break: true,
-            live_baud_rate: true,
-        },
+        capabilities,
     };
     let connection = Connection {
         info,
@@ -69,6 +86,7 @@ pub fn connection(name: &str, read_timeout: Duration) -> (Connection, MockDevice
         }),
         control: Box::new(MockControl {
             state: Arc::clone(&state),
+            capabilities,
         }),
     };
     (connection, MockDevice { tx, state })
@@ -187,9 +205,18 @@ impl TransportReader for MockReader {
 
 struct MockControl {
     state: Shared,
+    capabilities: Capabilities,
 }
 
 impl MockControl {
+    fn able(has: bool, what: &'static str) -> Result<(), TransportError> {
+        if has {
+            Ok(())
+        } else {
+            Err(TransportError::Unsupported(what))
+        }
+    }
+
     fn connected(&self) -> Result<MutexGuard<'_, DeviceState>, TransportError> {
         let guard = lock(&self.state);
         if guard.disconnected {
@@ -207,20 +234,24 @@ impl TransportControl for MockControl {
     }
 
     fn set_dtr(&mut self, level: bool) -> Result<(), TransportError> {
+        Self::able(self.capabilities.output_signals, "modem control lines")?;
         self.connected()?.dtr = level;
         Ok(())
     }
 
     fn set_rts(&mut self, level: bool) -> Result<(), TransportError> {
+        Self::able(self.capabilities.output_signals, "modem control lines")?;
         self.connected()?.rts = level;
         Ok(())
     }
 
     fn line_states(&mut self) -> Result<LineStates, TransportError> {
+        Self::able(self.capabilities.input_signals, "modem status lines")?;
         Ok(self.connected()?.lines)
     }
 
     fn send_break(&mut self, duration: Duration) -> Result<(), TransportError> {
+        Self::able(self.capabilities.send_break, "BREAK")?;
         self.connected()?.breaks.push(duration);
         Ok(())
     }
@@ -231,6 +262,7 @@ impl TransportControl for MockControl {
                 "baud rate must be greater than zero".into(),
             ));
         }
+        Self::able(self.capabilities.live_baud_rate, "changing the baud rate")?;
         self.connected()?.baud_rate = baud_rate;
         Ok(())
     }
@@ -251,6 +283,29 @@ mod tests {
             out.extend_from_slice(&buf[..n]);
         }
         out
+    }
+
+    #[test]
+    fn missing_capabilities_are_refused_as_unsupported_not_as_a_disconnect() {
+        let none = Capabilities {
+            output_signals: false,
+            manual_rts: false,
+            input_signals: false,
+            send_break: false,
+            live_baud_rate: false,
+        };
+        let (mut c, d) = connection_with("net0", T, none);
+        let unsupported = |r: Result<(), TransportError>| {
+            assert!(matches!(r, Err(TransportError::Unsupported(_))), "{r:?}");
+        };
+        unsupported(c.control.set_dtr(true));
+        unsupported(c.control.set_rts(true));
+        unsupported(c.control.line_states().map(|_| ()));
+        unsupported(c.control.send_break(T));
+        unsupported(c.control.set_baud_rate(9600));
+        c.control.write_all(b"ok").unwrap();
+        assert_eq!(d.take_written(), b"ok");
+        assert!(!d.dtr());
     }
 
     #[test]

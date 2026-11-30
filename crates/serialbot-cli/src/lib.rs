@@ -255,7 +255,7 @@ pub(crate) mod testing {
 
     use serialbot_core::transport::mock::{self, MockDevice};
     use serialbot_core::transport::serial::{PortInfo, PortKind, SerialConfig};
-    use serialbot_core::transport::{Connection, TransportError};
+    use serialbot_core::transport::{Capabilities, Connection, TransportError};
     use serialbot_core::{SessionManager, SessionOptions, SystemClock};
 
     use super::{Context, Lang, run};
@@ -272,7 +272,8 @@ pub(crate) mod testing {
     }
 
     /// Ports `mock0` (USB) and `mock1` (unknown) are listed; `mock*` paths
-    /// open as mock devices, anything else is not found.
+    /// open as mock devices (`mocknet*` without modem lines, BREAK or baud
+    /// rate changes, like a TCP socket), anything else is not found.
     pub(crate) struct Fixture {
         pub(crate) devices: Devices,
         pub(crate) manager: Arc<SessionManager>,
@@ -313,7 +314,12 @@ pub(crate) mod testing {
                 if !config.path.starts_with("mock") {
                     return Err(TransportError::NotFound(config.path.clone()));
                 }
-                let (connection, device) = mock::connection(&config.path, Duration::from_millis(5));
+                let wait = Duration::from_millis(5);
+                let (connection, device) = if config.path.starts_with("mocknet") {
+                    mock::connection_with(&config.path, wait, Capabilities::default())
+                } else {
+                    mock::connection(&config.path, wait)
+                };
                 registry.lock().unwrap().insert(config.path.clone(), device);
                 Ok(connection)
             };

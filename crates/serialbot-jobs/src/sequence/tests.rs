@@ -206,8 +206,51 @@ fn the_device_going_away_ends_the_sequence() {
     let st = lock(&status).clone();
     assert_eq!((st.done, st.failed), (1, 1), "{st:?}");
     assert!(st.error.is_some());
+    assert!(st.device_gone, "{st:?}");
     assert!(matches!(st.failures[0].reason, Reason::Error(_)));
     assert_eq!(st.failures[0].line, 2);
+}
+
+#[test]
+fn a_step_the_port_refuses_ends_the_sequence_without_calling_the_device_gone() {
+    // No modem lines, as on a PTY or a TCP socket: `dtr` is refused.
+    let (connection, _device) = mock::connection_with(
+        "net0",
+        Duration::from_millis(5),
+        serialbot_core::transport::Capabilities::default(),
+    );
+    let s = Session::start(
+        SessionId(1),
+        connection,
+        Arc::new(SystemClock),
+        SessionOptions::default(),
+    )
+    .unwrap();
+    let items = parse_text("dtr 0\nsend ping", Ending::Crlf, "utf-8").unwrap();
+    let status = Mutex::new(SequenceStatus::default());
+    let options = Options {
+        runs: Some(5),
+        stop_on_fail: false,
+        gap: Duration::ZERO,
+    };
+    run_loops(
+        &s,
+        "dtr",
+        &items,
+        &options,
+        &AtomicBool::new(false),
+        &status,
+        &mut |_, _| {},
+    );
+    let st = lock(&status).clone();
+    assert_eq!((st.done, st.failed), (1, 1), "{st:?}");
+    assert!(!st.device_gone, "{st:?}");
+    assert!(
+        st.error
+            .as_deref()
+            .is_some_and(|e| e.contains("not supported")),
+        "{st:?}"
+    );
 }
 
 #[test]

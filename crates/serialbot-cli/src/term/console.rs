@@ -525,7 +525,9 @@ impl Console {
                         Ok(()) => t.script_done.to_owned(),
                         Err(Stop::Timeout) => t.script_timeout.to_owned(),
                         Err(Stop::Interrupted) => t.script_stopped.to_owned(),
-                        Err(Stop::Failed(why)) => format!("{}: {why}", t.failed),
+                        Err(Stop::Failed(why) | Stop::Gone(why)) => {
+                            format!("{}: {why}", t.failed)
+                        }
                     });
                 }
             }

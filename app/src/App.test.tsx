@@ -427,6 +427,7 @@ class FakeBackend implements Backend {
     elapsedMs: 0,
     stopped: false,
     error: null,
+    deviceGone: false,
   };
   failSequence: string | null = null;
 

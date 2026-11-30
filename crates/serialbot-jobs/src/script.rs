@@ -368,8 +368,12 @@ fn group(g: &serde_json::Value) -> Result<Group, String> {
 pub enum Stop {
     /// An `expect` saw no match in time.
     Timeout,
-    /// The device went away or a step failed.
+    /// A step failed while the device is still there, for example a `dtr`
+    /// on a port without modem lines or a write the driver refused.
     Failed(String),
+    /// The device went away (unplugged, peer closed) or the session was
+    /// closed under the script.
+    Gone(String),
     /// Stopped from outside (Ctrl+C, quitting).
     Interrupted,
 }
@@ -414,13 +418,23 @@ pub fn run(
     Ok(())
 }
 
+/// The [`Stop`] for a session error: [`Stop::Gone`] when the device is gone
+/// or the session closed, [`Stop::Failed`] for anything else.
+fn stop_for(e: &SessionError) -> Stop {
+    if e.is_device_gone() {
+        Stop::Gone(e.to_string())
+    } else {
+        Stop::Failed(e.to_string())
+    }
+}
+
 fn step(
     session: &Session,
     step: &Step,
     cursor: &mut Cursor,
     interrupted: &AtomicBool,
 ) -> Result<(), Stop> {
-    let failed = |e: SessionError| Stop::Failed(e.to_string());
+    let failed = |e: SessionError| stop_for(&e);
     match step {
         Step::Send(bytes) => {
             *cursor = session.end();
@@ -702,8 +716,33 @@ mod tests {
         let items = parse_text("send x", Ending::None, "utf-8").unwrap();
         assert!(matches!(
             run(&s, &items, &AtomicBool::new(false), &mut |_| {}),
-            Err(Stop::Failed(_))
+            Err(Stop::Gone(_))
         ));
+    }
+
+    #[test]
+    fn only_a_lost_device_or_a_closed_session_counts_as_gone() {
+        use serialbot_core::session::SessionState;
+        use serialbot_core::transport::TransportError;
+        let gone = |e: SessionError| matches!(stop_for(&e), Stop::Gone(_));
+        assert!(gone(SessionError::Transport(TransportError::Disconnected)));
+        assert!(gone(SessionError::NotOpen(SessionState::Closed)));
+        for refused in [
+            TransportError::Unsupported("modem control lines"),
+            TransportError::DriverRejected {
+                what: "setting DTR",
+                reason: "EINVAL".into(),
+            },
+            TransportError::InvalidConfig("baud".into()),
+            TransportError::Busy("x".into()),
+            TransportError::PermissionDenied("x".into()),
+            TransportError::NotFound("x".into()),
+            TransportError::Io(std::io::Error::other("x")),
+        ] {
+            let text = refused.to_string();
+            let stop = stop_for(&SessionError::Transport(refused));
+            assert_eq!(stop, Stop::Failed(text.clone()), "{text}");
+        }
     }
 
     #[test]

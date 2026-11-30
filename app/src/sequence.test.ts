@@ -43,6 +43,7 @@ const status = (change: Partial<SequenceStatus>): SequenceStatus => ({
   elapsedMs: 12_345,
   stopped: false,
   error: null,
+  deviceGone: false,
   ...change,
 });
 

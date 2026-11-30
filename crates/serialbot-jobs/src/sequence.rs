@@ -107,8 +107,12 @@ pub struct SequenceStatus {
     pub elapsed_ms: u64,
     /// Whether it was stopped before its last run.
     pub stopped: bool,
-    /// Why the sequence ended early, when the device went away.
+    /// Why the sequence ended early, when a step failed with an error (not
+    /// a missed `expect`): the device went away, or the port refused a step.
     pub error: Option<String>,
+    /// Whether that error was the device going away (see [`Stop::Gone`]);
+    /// false when the port refused a step but is still there.
+    pub device_gone: bool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -201,6 +205,13 @@ pub fn run_loops(
             Err(Stop::Failed(why)) => {
                 failed_step(Reason::Error(why.clone()));
                 lock(status).error = Some(why);
+                break;
+            }
+            Err(Stop::Gone(why)) => {
+                failed_step(Reason::Error(why.clone()));
+                let mut s = lock(status);
+                s.error = Some(why);
+                s.device_gone = true;
                 break;
             }
         }

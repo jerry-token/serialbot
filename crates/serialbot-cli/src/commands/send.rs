@@ -96,12 +96,16 @@ pub(crate) fn open(
     })
 }
 
-/// A session error while in use: the device went away (exit 4).
+/// A session error while in use (exit 4): "the device went away" only when
+/// it did ([`SessionError::is_device_gone`]); a refused request on a port
+/// that is still there names the port and the reason.
 pub(crate) fn lost(e: &SessionError, port: &str, s: &Strings) -> Failure {
-    Failure::new(
-        Exit::Disconnected,
-        format!("{} ({port}): {e}", s.disconnected),
-    )
+    let message = if e.is_device_gone() {
+        format!("{} ({port}): {e}", s.disconnected)
+    } else {
+        format!("{port}: {e}")
+    };
+    Failure::new(Exit::Disconnected, message)
 }
 
 /// The default `--timeout`.

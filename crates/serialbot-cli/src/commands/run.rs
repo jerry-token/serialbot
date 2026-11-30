@@ -94,9 +94,14 @@ pub fn run(
         out.error_note(&tally(&st, s));
     }
     if let Some(why) = &st.error {
+        let what = if st.device_gone {
+            s.disconnected
+        } else {
+            s.step_failed
+        };
         return Err(Failure::new(
             Exit::Disconnected,
-            format!("{} ({}): {why}", s.disconnected, args.port.port),
+            format!("{what} ({}): {why}", args.port.port),
         ));
     }
     if st.failed == 0 {
@@ -298,6 +303,23 @@ mod tests {
         });
         let ran = f.run(&["run", "mock0", &wait]);
         assert_eq!(ran.code, Exit::Disconnected as u8, "{}", ran.err);
+    }
+
+    #[test]
+    fn a_step_the_port_cannot_do_is_not_reported_as_a_lost_device() {
+        let f = Fixture::new();
+        let dir = Dir::new("unsupported");
+        // A port without modem lines (a PTY, a TCP socket) refuses `dtr`
+        // while the device is still there.
+        let script = dir.file("dtr.txt", "dtr 0\nsend x\n");
+        let ran = f.run(&["run", "mocknet0", &script]);
+        assert_eq!(ran.code, Exit::Disconnected as u8, "{}", ran.err);
+        assert!(ran.err.contains("a step failed (mocknet0)"), "{}", ran.err);
+        assert!(ran.err.contains("not supported"), "{}", ran.err);
+        assert!(!ran.err.contains("went away"), "{}", ran.err);
+        let ran = f.run(&["run", "mocknet0", &script, "--runs", "3"]);
+        assert!(ran.err.contains("a step failed (mocknet0)"), "{}", ran.err);
+        assert!(!ran.err.contains("went away"), "{}", ran.err);
     }
 
     #[test]
