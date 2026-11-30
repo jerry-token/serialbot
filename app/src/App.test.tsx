@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Jerry. SerialBot: https://github.com/jerry-token/serialbot
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { SignalStep } from "./signals";
@@ -8,7 +8,7 @@ import { type Screen, type ScreenOptions, themeFromCss } from "./screen";
 import type { Chart, ChartFactory } from "./chart";
 import { App } from "./App";
 import { CommandWindow } from "./CommandWindow";
-import { FramesWindow, PROTOCOL_KEY } from "./FramesWindow";
+import { FRAMES_SESSION_KEY, FramesWindow, PROTOCOL_KEY } from "./FramesWindow";
 import { loadGroups, newCommand, newGroup, saveGroups } from "./commands";
 import type {
   ApprovalRequest,
@@ -2597,6 +2597,49 @@ describe("Frames window", () => {
     expect(screen.queryByRole("region", { name: "Plotted fields" })).toBeNull();
     await user.click(detail.getByRole("button", { name: "Plot slave" }));
     await waitFor(() => expect(FakeChart.last?.series[0]?.[0]).toBe("slave"));
+  });
+
+  it("opens on the session shown in the main window", async () => {
+    const { backend, user, storage } = setup();
+    await openPort(user, "COM3");
+    let esp32 = 0;
+    act(() => {
+      esp32 = backend.addSession("COM4", "esp32").id;
+    });
+    await user.click(await screen.findByRole("tab", { name: "esp32" }));
+    await user.click(screen.getByRole("button", { name: "Frames" }));
+    expect(JSON.parse(storage.getItem(FRAMES_SESSION_KEY) ?? "null")).toMatchObject({ id: esp32 });
+    cleanup();
+
+    // The window starts on that session, not on the first one.
+    setupWindow(backend, storage);
+    expect(await screen.findByLabelText("Port")).toHaveDisplayValue("esp32 (COM4)");
+  });
+
+  it("follows the main window when asked again while open", async () => {
+    const backend = new FakeBackend();
+    let first = 0;
+    let second = 0;
+    act(() => {
+      first = backend.addSession("COM3", "plc").id;
+      second = backend.addSession("COM4", "esp32").id;
+    });
+    const storage = memoryStorage();
+    const { user } = setupWindow(backend, storage);
+    expect(await screen.findByLabelText("Port")).toHaveDisplayValue("plc (COM3)");
+    const ask = (id: number, at: number) => {
+      const value = JSON.stringify({ id, at });
+      storage.setItem(FRAMES_SESSION_KEY, value);
+      act(() => {
+        window.dispatchEvent(new StorageEvent("storage", { key: FRAMES_SESSION_KEY, newValue: value }));
+      });
+    };
+    ask(second, 1);
+    await waitFor(() => expect(screen.getByLabelText("Port")).toHaveDisplayValue("esp32 (COM4)"));
+    // Picked by hand, then asked for the same session again: it follows.
+    await user.selectOptions(screen.getByLabelText("Port"), String(first));
+    ask(second, 2);
+    await waitFor(() => expect(screen.getByLabelText("Port")).toHaveDisplayValue("esp32 (COM4)"));
   });
 
   it("is opened from the main window", async () => {

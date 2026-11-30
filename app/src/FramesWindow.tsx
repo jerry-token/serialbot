@@ -17,6 +17,7 @@ import { MAX_SERIES, PlotData } from "./plot";
 import { type Lang, strings } from "./i18n";
 import { applyAppearance, loadPrefs, resolveLanguage } from "./prefs";
 import { formatTime } from "./timefmt";
+import { FRAMES_SESSION_KEY, readFramesSession } from "./framesSession";
 
 interface Props {
   backend: Backend;
@@ -37,6 +38,8 @@ const READ_FRAMES = 1000;
 const SETTLE_MS = 300;
 /** Key in local storage for the chosen protocol. */
 export const PROTOCOL_KEY = "serialbot.frames.protocol";
+
+export { FRAMES_SESSION_KEY } from "./framesSession";
 
 function readProtocol(storage: Storage | null): string | null {
   try {
@@ -89,7 +92,7 @@ export function FramesWindow({
   const uiLang = resolveLanguage(prefs.language, lang);
   const t = strings(uiLang);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
-  const [target, setTarget] = useState<number | null>(null);
+  const [target, setTarget] = useState<number | null>(() => readFramesSession(storage));
   const [protocols, setProtocols] = useState<Protocol[]>([]);
   const [protocol, setProtocol] = useState<string | null>(() => readProtocol(storage));
   const [frames, setFrames] = useState<DecodedFrame[]>([]);
@@ -115,6 +118,10 @@ export function FramesWindow({
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === "serialbot.preferences") setPrefs(loadPrefs(storage));
+      if (e.key === FRAMES_SESSION_KEY) {
+        const id = readFramesSession(storage);
+        if (id !== null) setTarget(id);
+      }
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
