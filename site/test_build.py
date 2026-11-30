@@ -156,7 +156,7 @@ class BuildTest(unittest.TestCase):
         for lang, page in self.pages.items():
             text = page.read_text(encoding="utf-8")
             pictures = re.findall(r"<picture>(.*?)</picture>", text)
-            self.assertEqual(len(pictures), 4, lang)
+            self.assertEqual(len(pictures), 9, lang)
             for picture in pictures:
                 webp = re.search(r'srcset="([^"]+\.webp)"', picture).group(1)
                 png = re.search(r'<img src="([^"]+\.png)"', picture).group(1)
