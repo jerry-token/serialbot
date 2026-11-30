@@ -47,14 +47,14 @@
  "features_title": "Also a good serial terminal",
  "features": {
   "Connect": "Many ports at once (each can have a window of its own; closing one keeps its log), TCP client, TCP server with several clients, UDP, auto-reconnect after replugging.",
-  "Receive": "Text or HEX with millisecond timestamps, ANSI colors, GBK and other encodings, frame gaps, search and filter, keyword highlight, line numbers and bookmarks.",
+  "Receive": "Text or HEX with millisecond timestamps, ANSI colors, GBK and other encodings, frames split by gaps, search and filter, keyword highlight, line numbers and bookmarks.",
   "Terminal mode": "A full terminal emulator on any session: log in to a Linux board, run <code>top</code> or <code>vi</code>.",
   "Plot": "Numbers in received lines, such as <code>temp=23.6 hum=41</code> or <code>1.2, 3.4</code>, drawn as live curves. VOFA+ FireWater and JustFloat work too.",
-  "Decode": "The frames window shows Modbus RTU, SLCAN (CAN adapters) or your own protocol, written in TOML with a live preview, one message per row with its fields; number fields can be plotted.",
-  "Test": "Test sequences: a script of send, expect, wait and DTR / RTS steps run N times or until stopped, with passed and failed runs counted.",
+  "Decode": "The frames window decodes Modbus RTU, SLCAN (CAN adapters) or your own protocol, one message per row with its fields, and plots number fields. Your own protocols are written in TOML, with a live preview.",
+  "Test": "Test sequences run a script of send, expect, wait and DTR / RTS steps N times or until stopped, and count the passed and failed runs.",
   "Send": "Multi-line text or HEX, checksums (CRC-8/16/32, XOR, SUM, LRC), timed send, command lists (also in a window of their own), files in chunks or with XMODEM / YMODEM.",
   "Signals": "DTR and RTS switches, line lamps, BREAK, timed sequences such as a reset pulse.",
-  "Small": "About 4.5 MB to install on Windows, or a single portable exe. Linux x64 and arm64, macOS universal."
+  "Small": "About 4.5 MB to install on Windows, or a single portable exe. It also runs on Linux (x64 and arm64) and macOS (universal)."
  },
  "screens_title": "A closer look",
  "shot_terminal": "An agent's commands tagged AI next to the ones you sent from the command list, with line numbers, Δt and highlighted keywords.",
@@ -83,7 +83,7 @@
  "verify_title": "Agents you can trust check their own work",
  "verify_body": "<p>The teams getting the most out of coding agents treat verification as the core of the work, not an afterthought. <a href=\"https://x.com/poteto\">Lauren Tan (@poteto)</a>, who builds Grok Bot, describes letting agents run the app, take traces and test it the way a user would, and keep going until it really works. Closing that loop is what makes their pull requests trustworthy.</p><p>Firmware has had no such loop. The truth about embedded code is on the board, and the board speaks through its serial port, so a person has had to watch the terminal and relay what it said. SerialBot is the missing piece: it lets the agent run the board and read the answer itself.</p>",
  "cli_title": "In the terminal, too",
- "cli_intro": "<code>serialbot-cli</code> is SerialBot without a window, a separate download: one-shot commands for scripts and CI, an interactive terminal with minicom's keys, a full-screen view of several ports with a waveform and the AI panel, scripts, and the same MCP server.",
+ "cli_intro": "<code>serialbot-cli</code> is SerialBot without a window, and a separate download. It has one-shot commands for scripts and CI, an interactive terminal whose keys work like minicom's, a full-screen view of several ports with a waveform and the AI panel, scripts, and the same MCP server.",
  "cli_then": "<code>serialbot-cli mcp serve</code> runs the MCP server on its own and asks about an agent's changes in the terminal; <code>serialbot-cli completions bash|zsh|fish|powershell</code> prints completions.",
  "dl_cli": "Command line (serialbot-cli)",
  "dl_cli_win": "Windows 10/11 x64",
@@ -103,9 +103,9 @@
  "edge_title": "What sets it apart",
  "edge_items": {
   "Fewer tokens": "The waiting and searching run in SerialBot, not in the model's context: <code>io.wait_for</code> returns the matching line, <code>log.query</code> the lines that match, <code>io.send_and_expect</code> the reply.",
-  "You see it all": "Agents work on the same sessions as your window. Their lines are tagged <span class=\"ai\">AI</span>, and changes wait for your OK.",
-  "One engine": "The app, <code>serialbot-cli</code> and the MCP server share one core: a test script, a command group or a protocol file made in one works in the others.",
-  "Useful without AI": "Plots, Modbus / SLCAN and your own protocols decoded, test sequences, XMODEM / YMODEM, a terminal mode for Linux shells.",
+  "You see it all": "Agents work on the same sessions you see in the window. Every line they send is tagged <span class=\"ai\">AI</span>, and any change to a port waits for your OK.",
+  "One engine": "The app, the command-line <code>serialbot-cli</code> and the MCP server share one core, so a test script, command group or protocol file made in one works in the other two.",
+  "Useful without AI": "Live plots, test sequences and XMODEM / YMODEM transfers; decoding for Modbus, SLCAN and your own protocols; a terminal mode for logging in to Linux shells; and a command-line version whose keys work like minicom's.",
   "Local, off by default": "No account. The MCP server stays off until you turn it on, listens on this computer only and needs a token."
  },
  "tokens_title": "Fewer tokens, measured",
@@ -114,10 +114,10 @@
  "tokens_read_all": "Reading everything",
  "tokens_tool": "With the right tool",
  "tokens_rows": "<tr><td>know when the board printed <code>boot ok</code></td><td>28,143 bytes (~7,000 tokens), 3 calls</td><td><code>io.wait_for</code>: <strong>52 bytes</strong>, 1 call</td></tr><tr><td>find the 3 error lines in that log</td><td>28,143 bytes</td><td><code>log.query</code> with a pattern: <strong>787 bytes</strong></td></tr><tr><td>send <code>version</code> and get the firmware version</td><td>write, then read until it arrives</td><td><code>io.send_and_expect</code>: <strong>53 bytes</strong>, 1 call</td></tr>",
- "tokens_note": "Decoded frames are the exception: field names take more room than hex (20 Modbus polls: 4 KB as hex, 23 KB decoded). They cost more tokens and spare the model counting bytes and computing CRCs.",
+ "tokens_note": "Decoded frames are the exception: field names take more room than hex (20 Modbus polls: 4 KB as hex, 23 KB decoded). They cost more tokens, but the model no longer has to count bytes and compute CRCs, which is where it goes wrong most.",
  "shot_frames": "The frames window: Modbus RTU requests and replies one per row, a bad CRC flagged, two registers plotted.",
  "shot_sequence": "A test sequence: a send / expect script run 200 times, with the tally and run times.",
  "shot_cli_tui": "serialbot-cli tui: two ports side by side, one with its waveform.",
  "shot_cli_ai": "serialbot-cli tui --mcp: what an agent did, and the change it asks to make.",
- "shot_cli_decode": "serialbot-cli monitor --decode modbus-rtu: one line per message, checksum checked."
+ "shot_cli_decode": "serialbot-cli monitor --decode modbus-rtu: one line per message, with the checksum checked."
 }

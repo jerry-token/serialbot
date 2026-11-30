@@ -38,6 +38,24 @@ Not automated, still required:
 - Changes to shared crates are also tried in the packaged app (`cd app &&
   npm run tauri build -- --bundles deb`) before merging.
 
+## Text people read (README, site, app and CLI messages)
+
+Not automated, still required, in English and Chinese alike:
+
+- Each sentence and list item reads as a sentence, with a subject and a
+  verb. Say which part does it when only one does: "`serialbot-cli`'s keys
+  work like minicom's" / "命令行版 `serialbot-cli` 的快捷键与 minicom 兼容",
+  never a noun pile such as "minicom keys in the terminal" / "命令行里的
+  minicom 快捷键".
+- Write the Chinese as Chinese, not word for word from the English: no long
+  的-chains or stacked nouns, the same term for the same thing throughout
+  (串口, 会话, token, AI).
+- Read every changed sentence aloud in both languages before committing.
+  Both languages say the same thing; `site/test_build.py` checks that the
+  two READMEs have the same sections, list items, code blocks and images,
+  and that the site's strings match key for key (the Pages workflow runs
+  them for every change to `site/` or a README).
+
 ## Commits and pull requests
 
 - Conventional Commits (`feat(core): ...`, `fix: ...`, `test: ...`, `ci: ...`).
