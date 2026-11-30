@@ -8,6 +8,7 @@
 
 [![CI](https://github.com/jerry-token/serialbot/actions/workflows/ci.yml/badge.svg)](https://github.com/jerry-token/serialbot/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/jerry-token/serialbot?include_prereleases&label=release&color=orange)](https://github.com/jerry-token/serialbot/releases)
+[![Downloads](https://img.shields.io/github/downloads/jerry-token/serialbot/total?label=downloads&color=brightgreen)](https://github.com/jerry-token/serialbot/releases)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%28x64%2C%20arm64%29-blue)
 [![License](https://img.shields.io/badge/license-GPL--3.0-green)](LICENSE)
 

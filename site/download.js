@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Jerry. SerialBot: https://github.com/jerry-token/serialbot
 // Fills the download table from the newest GitHub release (pre-releases
-// included, since every release is a pre-release for now). Without JavaScript or if
-// GitHub cannot be reached, every link still points at the releases page.
+// included, since every release is a pre-release for now) and shows how
+// often the files of every release were downloaded. Without JavaScript or if
+// GitHub cannot be reached, every link still points at the releases page and
+// the count stays hidden.
 
-const RELEASES = "https://api.github.com/repos/jerry-token/serialbot/releases?per_page=1";
+const RELEASES = "https://api.github.com/repos/jerry-token/serialbot/releases";
+const PER_PAGE = 100;
+/** Pages read at most: 1,000 releases. */
+const MAX_PAGES = 10;
 
 /** Size as GitHub shows it: binary megabytes, one decimal. */
 export function formatSize(bytes) {
@@ -44,11 +49,52 @@ export function fillTable(doc, release) {
   }
 }
 
+/** Downloads of every file of every release, as GitHub counts them. */
+export function totalDownloads(releases) {
+  let total = 0;
+  for (const release of releases ?? []) {
+    for (const asset of release?.assets ?? []) {
+      total += Number.isFinite(asset?.download_count) ? asset.download_count : 0;
+    }
+  }
+  return total;
+}
+
+/**
+ * Every release, newest first, read page by page with `fetchJson(url)` until
+ * a page is not full (at most MAX_PAGES pages).
+ */
+export async function allReleases(fetchJson) {
+  const all = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const list = await fetchJson(`${RELEASES}?per_page=${PER_PAGE}&page=${page}`);
+    if (!Array.isArray(list)) break;
+    all.push(...list);
+    if (list.length < PER_PAGE) break;
+  }
+  return all;
+}
+
+/**
+ * Shows `total` in every `.downloads` element, whose `data-label` holds the
+ * text with `{n}`. With nothing counted the elements stay hidden.
+ */
+export function fillDownloads(doc, total) {
+  if (!(total > 0)) return;
+  const n = total.toLocaleString("en-US");
+  for (const place of doc.querySelectorAll(".downloads")) {
+    place.textContent = place.dataset.label.replace("{n}", n);
+    place.hidden = false;
+  }
+}
+
 if (typeof document !== "undefined") {
-  fetch(RELEASES)
-    .then((r) => (r.ok ? r.json() : []))
-    .then((list) => fillTable(document, list[0]))
+  allReleases((url) => fetch(url).then((r) => (r.ok ? r.json() : [])))
+    .then((list) => {
+      fillTable(document, list[0]);
+      fillDownloads(document, totalDownloads(list));
+    })
     .catch(() => {
-      // The links to the releases page stay.
+      // The links to the releases page stay, and the count stays hidden.
     });
 }

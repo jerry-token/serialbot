@@ -119,5 +119,7 @@
  "shot_sequence": "A test sequence: a send / expect script run 200 times, with the tally and run times.",
  "shot_cli_tui": "serialbot-cli tui: two ports side by side, one with its waveform.",
  "shot_cli_ai": "serialbot-cli tui --mcp: what an agent did, and the change it asks to make.",
- "shot_cli_decode": "serialbot-cli monitor --decode modbus-rtu: one line per message, with the checksum checked."
+ "shot_cli_decode": "serialbot-cli monitor --decode modbus-rtu: one line per message, with the checksum checked.",
+ "downloads_label": "{n} downloads",
+ "downloads_total": "The files of every release have been downloaded {n} times from GitHub (Microsoft Store installs not included)."
 }

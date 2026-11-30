@@ -48,6 +48,7 @@
   <p class="actions">
     <a class="button primary" href="#download">{{cta_download}}</a>
     <a class="button" href="https://github.com/jerry-token/serialbot">{{cta_source}}</a>
+    <span class="downloads" data-label="{{downloads_label}}" hidden></span>
   </p>
   <figure class="scope">
     {{uart}}
@@ -147,6 +148,7 @@ serialbot-cli run /dev/ttyUSB0 boot.txt --runs 100   # a script, 100 times</code
 <section id="download" class="download">
   <h2>{{download_title}}</h2>
   <p class="release" data-release-label="{{download_release}}">{{download_loading}}</p>
+  <p class="small downloads" data-label="{{downloads_total}}" hidden></p>
   <table>
     <thead><tr><th>{{download_system}}</th><th>{{download_file}}</th><th>{{download_size}}</th></tr></thead>
     <tbody>
