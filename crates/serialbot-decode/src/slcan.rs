@@ -292,6 +292,10 @@ impl Decoder for Slcan {
             }
         }
     }
+
+    fn pending_since(&self) -> Option<u64> {
+        crate::pending_since(&self.pending)
+    }
 }
 
 #[cfg(test)]

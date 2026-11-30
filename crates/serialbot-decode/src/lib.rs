@@ -160,6 +160,75 @@ pub trait Decoder: Send {
     /// `now_us` without completing a message. Call it now and then while
     /// the line is quiet, and with `u64::MAX` at the end of the data.
     fn idle(&mut self, now_us: u64, out: &mut Vec<Frame>);
+
+    /// When the oldest byte still held (in either direction) arrived, or
+    /// `None` when nothing is held. Every frame still to come starts at or
+    /// after it; [`InOrder`] relies on that to put both directions in time
+    /// order.
+    fn pending_since(&self) -> Option<u64>;
+}
+
+/// Puts a decoder's frames in time order across both directions.
+///
+/// A decoder keeps each direction apart, so a message held back in one
+/// direction (a reply with a bad CRC, waiting for more bytes) would come
+/// out after a later message in the other. `InOrder` holds frames back
+/// until nothing older can still come ([`Decoder::pending_since`]), then
+/// gives them out sorted by time; frames with the same time keep the order
+/// they were made in. [`decoder`], [`find_decoder`] and
+/// [`custom::Custom::decoder`] return their decoders wrapped in it.
+pub struct InOrder {
+    inner: Box<dyn Decoder>,
+    held: Vec<Frame>,
+}
+
+impl InOrder {
+    /// Wraps `inner`.
+    pub fn new(inner: Box<dyn Decoder>) -> Self {
+        Self {
+            inner,
+            held: Vec::new(),
+        }
+    }
+
+    fn release(&mut self, out: &mut Vec<Frame>) {
+        if self.held.is_empty() {
+            return;
+        }
+        self.held.sort_by_key(|f| f.timestamp_us);
+        let ready = match self.inner.pending_since() {
+            None => self.held.len(),
+            Some(since) => self.held.partition_point(|f| f.timestamp_us <= since),
+        };
+        out.extend(self.held.drain(..ready));
+    }
+}
+
+impl Decoder for InOrder {
+    fn feed(
+        &mut self,
+        direction: Direction,
+        timestamp_us: u64,
+        bytes: &[u8],
+        out: &mut Vec<Frame>,
+    ) {
+        self.inner
+            .feed(direction, timestamp_us, bytes, &mut self.held);
+        self.release(out);
+    }
+
+    fn idle(&mut self, now_us: u64, out: &mut Vec<Frame>) {
+        self.inner.idle(now_us, &mut self.held);
+        self.release(out);
+    }
+
+    fn pending_since(&self) -> Option<u64> {
+        let held = self.held.first().map(|f| f.timestamp_us);
+        match (held, self.inner.pending_since()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
 }
 
 /// A protocol SerialBot can decode.
@@ -187,8 +256,10 @@ pub const PROTOCOLS: [Protocol; 2] = [
 /// summaries in `lang`; `None` for an unknown id.
 pub fn decoder(id: &str, lang: Lang) -> Option<Box<dyn Decoder>> {
     match id.to_ascii_lowercase().as_str() {
-        "modbus-rtu" | "modbus" => Some(Box::new(modbus::ModbusRtu::new(lang))),
-        "slcan" => Some(Box::new(slcan::Slcan::new(lang))),
+        "modbus-rtu" | "modbus" => Some(Box::new(InOrder::new(Box::new(modbus::ModbusRtu::new(
+            lang,
+        ))))),
+        "slcan" => Some(Box::new(InOrder::new(Box::new(slcan::Slcan::new(lang))))),
         _ => None,
     }
 }
@@ -247,6 +318,11 @@ pub fn decode_all<'a>(
     out
 }
 
+/// The oldest of both directions' pending bytes.
+pub(crate) fn pending_since(pending: &[Pending; 2]) -> Option<u64> {
+    pending.iter().filter_map(Pending::since).min()
+}
+
 /// Bytes kept for one direction while a message is incomplete.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Pending {
@@ -271,6 +347,11 @@ impl Pending {
     /// by `now_us`.
     pub(crate) fn stale(&self, now_us: u64, gap_us: u64) -> bool {
         !self.bytes.is_empty() && now_us.saturating_sub(self.last_us) > gap_us
+    }
+
+    /// When the first pending byte came, or `None` with nothing pending.
+    pub(crate) fn since(&self) -> Option<u64> {
+        (!self.bytes.is_empty()).then_some(self.first_us)
     }
 
     /// Takes the first `n` pending bytes off, with the time they started.
