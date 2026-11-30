@@ -72,6 +72,8 @@ Not automated, still required:
   - `src/custom.rs` — the user's own protocols, described in TOML (`docs/protocols.md`):
     parsing with line numbers, the protocols folder, decoding
   - `src/checksum.rs` — the send box's checksums (CRC-8/16/32, XOR, SUM8, LRC)
+  - `tests/order.rs` — properties every decoder keeps (property tests): frames in time order
+    across both directions (`InOrder`), every byte out once
 - `crates/serialbot-jobs` — background jobs per session, shared by the app and the CLI:
   `filesend.rs` / `repeat.rs` / `export.rs` (file send, timed send, save/capture); the app
   stops them when a session closes

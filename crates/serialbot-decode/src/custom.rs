@@ -689,11 +689,11 @@ impl Custom {
     /// A decoder for this protocol, naming its own parts (header,
     /// checksum) in `lang`.
     pub fn decoder(&self, lang: Lang) -> Box<dyn Decoder> {
-        Box::new(CustomDecoder {
+        Box::new(crate::InOrder::new(Box::new(CustomDecoder {
             spec: Arc::new(self.clone()),
             lang,
             pending: [Pending::default(), Pending::default()],
-        })
+        })))
     }
 
     fn check_len(&self) -> usize {
@@ -1296,6 +1296,10 @@ impl Decoder for CustomDecoder {
                 self.drain(direction, true, out);
             }
         }
+    }
+
+    fn pending_since(&self) -> Option<u64> {
+        crate::pending_since(&self.pending)
     }
 }
 

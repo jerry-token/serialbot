@@ -457,6 +457,10 @@ impl Decoder for ModbusRtu {
             }
         }
     }
+
+    fn pending_since(&self) -> Option<u64> {
+        crate::pending_since(&self.pending)
+    }
 }
 
 fn duration_us(d: Duration) -> u64 {
