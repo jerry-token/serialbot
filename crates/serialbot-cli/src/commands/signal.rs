@@ -86,11 +86,17 @@ fn apply(
     out: &mut Output<'_>,
 ) -> Result<(), Failure> {
     let s = out.strings();
-    let fail = |e: serialbot_core::session::SessionError| match e {
-        serialbot_core::session::SessionError::Transport(t) => {
-            Failure::new(Exit::Busy, format!("{port}: {t}"))
+    // A refused request (no modem lines) is exit 3; a lost device is 4.
+    let fail = |e: serialbot_core::session::SessionError| {
+        if e.is_device_gone() {
+            return lost(&e, port, s);
         }
-        other => lost(&other, port, s),
+        match e {
+            serialbot_core::session::SessionError::Transport(t) => {
+                Failure::new(Exit::Busy, format!("{port}: {t}"))
+            }
+            other => lost(&other, port, s),
+        }
     };
     for step in steps {
         match *step {
@@ -196,5 +202,30 @@ mod tests {
         assert!(f.devices.lock().unwrap().is_empty(), "nothing was opened");
         let ran = f.run(&["signal", "/dev/none", "dtr=1"]);
         assert_eq!(ran.code, Exit::Busy as u8);
+    }
+
+    #[test]
+    fn a_port_without_modem_lines_is_exit_3_and_a_lost_device_exit_4() {
+        let f = Fixture::new();
+        let ran = f.run(&["signal", "mocknet0", "dtr=1"]);
+        assert_eq!(ran.code, Exit::Busy as u8, "{}", ran.err);
+        assert!(ran.err.contains("not supported"), "{}", ran.err);
+        assert!(!ran.err.contains("went away"), "{}", ran.err);
+
+        let devices = std::sync::Arc::clone(&f.devices);
+        std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                if let Some(d) = devices.lock().unwrap().get("mock0") {
+                    d.disconnect();
+                    return;
+                }
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        });
+        let ran = f.run(&["signal", "mock0", "500ms", "dtr=1"]);
+        assert_eq!(ran.code, Exit::Disconnected as u8, "{}", ran.err);
+        assert!(ran.err.contains("went away (mock0)"), "{}", ran.err);
     }
 }

@@ -82,6 +82,9 @@ pub struct Strings {
     pub cannot_open: &'static str,
     /// The device went away; followed by the port.
     pub disconnected: &'static str,
+    /// A script step failed while the device is still there (a `dtr` on a
+    /// port without modem lines); followed by the port and the reason.
+    pub step_failed: &'static str,
     /// `send --protocol`: waiting for the bootloader; then the file name.
     pub modem_waiting: &'static str,
     /// `send --protocol`: delivered; then the file name.
@@ -423,6 +426,7 @@ static EN: Strings = Strings {
     cannot_list: "cannot list the serial ports",
     cannot_open: "cannot open",
     disconnected: "the device went away",
+    step_failed: "a step failed",
     no_match: "no reply matched within the timeout",
     runs_tally: "runs: {done}, passed: {passed}, failed: {failed}",
     runs_times: "passed runs took {fastest} ms fastest, {average} ms on average, {slowest} ms slowest",
@@ -739,6 +743,7 @@ static ZH: Strings = Strings {
     cannot_list: "无法列出串口",
     cannot_open: "无法打开",
     disconnected: "设备已断开",
+    step_failed: "步骤执行失败",
     no_match: "超时内没有收到匹配的回复",
     runs_tally: "轮次：{done}，通过：{passed}，失败：{failed}",
     runs_times: "通过的轮次耗时：最快 {fastest} ms，平均 {average} ms，最慢 {slowest} ms",

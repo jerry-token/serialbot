@@ -58,6 +58,33 @@ pub enum SessionError {
     NotOpen(SessionState),
 }
 
+impl SessionError {
+    /// Whether this error means the device is gone (unplugged, peer closed)
+    /// or the session was closed, rather than a refused request on a port
+    /// that is still there (a DTR change on a port without modem lines, a
+    /// setting the driver rejected). Front ends use it to choose between
+    /// "the device went away" and "the port refused this".
+    ///
+    /// Every variant is named, so a new one cannot be added without
+    /// deciding which it is.
+    #[must_use]
+    pub fn is_device_gone(&self) -> bool {
+        match self {
+            Self::NotOpen(_) | Self::Transport(TransportError::Disconnected) => true,
+            Self::Log(_)
+            | Self::Transport(
+                TransportError::NotFound(_)
+                | TransportError::Busy(_)
+                | TransportError::PermissionDenied(_)
+                | TransportError::Unsupported(_)
+                | TransportError::DriverRejected { .. }
+                | TransportError::InvalidConfig(_)
+                | TransportError::Io(_),
+            ) => false,
+        }
+    }
+}
+
 /// Tunable session settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionOptions {

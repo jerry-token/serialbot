@@ -215,8 +215,10 @@ export interface SequenceStatus {
   elapsedMs: number;
   /** Stopped before its last run. */
   stopped: boolean;
-  /** Why it ended early: the device went away. */
+  /** Why it ended early: the device went away, or the port refused a step. */
   error: string | null;
+  /** Whether that error was the device going away. */
+  deviceGone: boolean;
 }
 
 /** How a file is sent: plain chunks, or to a bootloader. */

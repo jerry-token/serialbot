@@ -60,6 +60,7 @@ const sequence: SequenceStatus = {
   elapsedMs: 1_600_000,
   stopped: false,
   error: null,
+  deviceGone: false,
 };
 
 const STATUSES = ["ok", "badChecksum", "incomplete", "unknown"] as const;
