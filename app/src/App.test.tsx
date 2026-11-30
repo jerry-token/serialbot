@@ -3118,6 +3118,37 @@ describe("MCP panel", () => {
     expect(screen.getByRole("region", { name: /MCP server/ })).toBeInTheDocument();
   });
 
+  it("shows Claude Desktop's settings once, not twice", async () => {
+    const { backend, user, copy } = setup();
+    const panel = await openPanel(user);
+    await user.click(within(panel).getByLabelText("Enable MCP server"));
+    await within(panel).findByText("Running at http://127.0.0.1:9633/mcp");
+    const desktop = () => within(panel).getAllByRole("button", { name: "Copy Claude Desktop config" });
+    expect(desktop()).toHaveLength(1);
+
+    // Picking Claude Desktop shows its file and settings in place of the
+    // general stdio block, which said the same.
+    backend.clientConfig = {
+      client: "Claude Desktop",
+      path: "/home/j/.config/Claude/claude_desktop_config.json",
+      section: "mcpServers",
+      snippet: '{\n  "mcpServers": {\n    "serialbot": {\n      "command": "/usr/bin/serialbot",\n      "args": ["mcp"]\n    }\n  }\n}\n',
+      error: null,
+    };
+    await user.click(within(panel).getByRole("button", { name: "Claude Desktop" }));
+    await within(panel).findByText(/Default file: \/home\/j\/.config\/Claude/);
+    expect(desktop()).toHaveLength(1);
+    expect(within(panel).queryByText(/other stdio clients/)).toBeNull();
+    await user.click(desktop()[0]!);
+    expect(copy).toHaveBeenLastCalledWith(backend.clientConfig.snippet);
+
+    // Another client: the general block for stdio clients comes back.
+    backend.clientConfig = { ...backend.clientConfig, client: "Cursor", snippet: "{}\n" };
+    await user.click(within(panel).getByRole("button", { name: "Cursor" }));
+    await within(panel).findByRole("button", { name: "Copy Cursor config" });
+    expect(within(panel).getByText(/other stdio clients/)).toBeInTheDocument();
+  });
+
   it("shows the settings to copy into an MCP client's file", async () => {
     const { backend, user, copy } = setup();
     const panel = await openPanel(user);

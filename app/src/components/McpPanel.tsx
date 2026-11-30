@@ -182,7 +182,8 @@ export function McpPanel({ t, status, onApply, onRegenerate, copy, onClientConfi
           </div>
         </>
       )}
-      {desktop && (
+      {/* Picking Claude Desktop shows the same settings above, with its file. */}
+      {desktop && !(client === "claude-desktop" && config?.snippet) && (
         <div className="row">
           <span className="muted">{t.mcpDesktop}</span>
           <pre className="grow config">{desktop}</pre>
