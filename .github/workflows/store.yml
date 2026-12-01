@@ -27,6 +27,8 @@ on:
     paths:
       - .github/workflows/store.yml
       - .github/scripts/package_msix.py
+      - .github/scripts/msix_icons.py
+      - app/src-tauri/icons/msix/**
       - app/src-tauri/tauri.conf.json
 
 permissions:

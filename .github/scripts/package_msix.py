@@ -11,7 +11,13 @@ and an AppxManifest.xml with the identity the Store assigned (Partner Center
 it, so it is only for uploading to Partner Center, not for installing.
 
 `--layout-only` writes the folder the package is made from and stops, so
-everything but `makeappx` (Windows SDK) can be tried on any system.
+everything but `makepri` and `makeappx` (Windows SDK) can be tried on any
+system.
+
+The icons come from app/src-tauri/icons/msix/ (made by msix_icons.py) with
+Windows' file-name qualifiers, and `makepri` indexes them in resources.pri:
+without that index Windows ignores the qualified files, puts the icon on a
+plate in the taskbar and shows it small.
 
 The package declares the alias `serialbot.exe`, so `serialbot mcp` (the
 stdio bridge for Claude Desktop) can be started from anywhere: files under
@@ -24,11 +30,16 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parents[2]
 ICONS = ROOT / "app" / "src-tauri" / "icons"
+MSIX_ICONS = ICONS / "msix"
+
+sys.path.insert(0, str(Path(__file__).parent))
+from msix_icons import icon_files  # noqa: E402
 
 # From Partner Center → SerialBot → Product identity.
 IDENTITY_NAME = "Jerry-Token.SerialBot"
@@ -44,8 +55,10 @@ ALIAS = "serialbot.exe"
 MIN_VERSION = "10.0.17763.0"
 MAX_VERSION_TESTED = "10.0.26100.0"
 
-# Icons the manifest names (tauri icon makes them).
+# Icons the manifest names; the files carry qualifiers (msix_icons.py).
 ASSETS = ["StoreLogo.png", "Square44x44Logo.png", "Square150x150Logo.png"]
+# Languages of the package's resources, as the manifest lists them.
+LANGUAGES = "en-US_zh-CN"
 
 STAGES = {"alpha": 0, "beta": 20, "rc": 80}
 
@@ -128,24 +141,50 @@ def layout(exe: Path, version: str, into: Path) -> Path:
         shutil.rmtree(into)
     (into / "Assets").mkdir(parents=True)
     shutil.copy2(exe, into / EXECUTABLE)
-    for name in ASSETS:
-        shutil.copy2(ICONS / name, into / "Assets" / name)
+    for name in icon_files():
+        shutil.copy2(MSIX_ICONS / name, into / "Assets" / name)
     shutil.copy2(ROOT / "LICENSE", into / "LICENSE.txt")
     shutil.copy2(ROOT / "NOTICE", into / "NOTICE.txt")
     (into / "AppxManifest.xml").write_text(manifest(store_version(version)), encoding="utf-8")
     return into
 
 
-def makeappx() -> str:
-    """makeappx.exe of the newest Windows SDK installed."""
-    found = shutil.which("makeappx")
+def sdk_tool(name: str) -> str:
+    """`name` (makeappx, makepri) of the newest Windows SDK installed."""
+    found = shutil.which(name)
     if found:
         return found
     kits = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
-    candidates = sorted(glob.glob(rf"{kits}\Windows Kits\10\bin\10.*\x64\makeappx.exe"))
+    candidates = sorted(glob.glob(rf"{kits}\Windows Kits\10\bin\10.*\x64\{name}.exe"))
     if not candidates:
-        raise SystemExit("makeappx.exe not found: install the Windows 10/11 SDK")
+        raise SystemExit(f"{name}.exe not found: install the Windows 10/11 SDK")
     return candidates[-1]
+
+
+def index_resources(folder: Path, work: Path) -> None:
+    """Writes `folder`/resources.pri and checks the unplated icons are in it."""
+    config = work / "priconfig.xml"
+    pri = sdk_tool("makepri")
+    subprocess.run([pri, "createconfig", "/cf", str(config), "/dq", LANGUAGES, "/o"], check=True)
+    subprocess.run(
+        [pri, "new", "/pr", str(folder), "/cf", str(config),
+         "/mn", str(folder / "AppxManifest.xml"), "/of", str(folder / "resources.pri"), "/o"],
+        check=True,
+    )
+    dump = work / "resources.xml"
+    subprocess.run([pri, "dump", "/if", str(folder / "resources.pri"), "/of", str(dump), "/o"], check=True)
+    missing = missing_icons(dump.read_text(encoding="utf-8", errors="replace"))
+    if missing:
+        raise SystemExit(f"resources.pri lacks {', '.join(missing)}: the taskbar icon would be small")
+
+
+def missing_icons(dump: str) -> list[str]:
+    """The qualified icons a `makepri dump` does not mention.
+
+    >>> missing_icons("Assets\\Square44x44Logo.targetsize-24_altform-unplated.png")[:1]
+    ['Square44x44Logo.scale-100.png']
+    """
+    return [name for name in icon_files() if name not in dump]
 
 
 def package(exe: Path, version: str, out: Path, layout_only: bool = False) -> Path:
@@ -154,12 +193,15 @@ def package(exe: Path, version: str, out: Path, layout_only: bool = False) -> Pa
     folder = layout(exe, version, out / "msix-layout")
     if layout_only:
         return folder
+    index_resources(folder, out)
     path = out / f"SerialBot_{version.removeprefix('v')}_x64.msix"
     subprocess.run(
-        [makeappx(), "pack", "/o", "/h", "SHA256", "/d", str(folder), "/p", str(path)],
+        [sdk_tool("makeappx"), "pack", "/o", "/h", "SHA256", "/d", str(folder), "/p", str(path)],
         check=True,
     )
     shutil.rmtree(folder)
+    for work in ["priconfig.xml", "resources.xml"]:
+        (out / work).unlink(missing_ok=True)
     return path
 
 
