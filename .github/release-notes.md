@@ -39,6 +39,10 @@ Windows 可能提示「未知发布者」，点「更多信息」→「仍要运
 
 ### New in this release / 本版新增
 
+- **beta.9: build frames / 组帧**: *Build frame…* in the frames window builds a frame from field values with your protocol or a template (Modbus requests, STX/ETX with BCC, a fixed size with a sum, a length with CRC-CCITT, and the example). The length, count fields and checksum are worked out, the frame is decoded as you type, and **Send** writes it to the port. *Start from a template* in the protocol editor starts a new description from one of them. In the terminal: `serialbot-cli send <port> --frame template:modbus-requests --field slave=1 …`; AI agents call `io.write` with `frame`. See "Building frames" in [docs/protocols.md](https://github.com/jerry-token/serialbot/blob/main/docs/protocols.md).
+  帧解析窗口里的「组帧…」按自定义协议或模板（Modbus 请求、STX/ETX 加 BCC、定长加累加和、长度加 CRC-CCITT，以及示例协议）把字段值拼成一帧：长度、个数字段和校验自动算出，边输入边显示解析结果，点「发送」即发到串口。协议编辑器里的「从模板开始」可以从这些模板新建描述。终端里用 `serialbot-cli send <端口> --frame template:modbus-requests --field slave=1 …`；AI 智能体调用 `io.write` 时加 `frame`。说明见 [docs/protocols.zh-CN.md](https://github.com/jerry-token/serialbot/blob/main/docs/protocols.zh-CN.md) 的「组帧」一节。
+- **beta.9: the Help page / 帮助页**: it now covers the frames window and your own protocols, the send box, file send, Copy for AI, sessions in their own window and reconnecting, and lists the AI clients you can connect.
+  帮助页补充了帧解析窗口和自定义协议、发送框、发送文件、复制给 AI、会话独立窗口和断线重连，并列出可以接入的 AI 客户端。
 - **beta.8: a bolder icon / 图标更醒目**: the same square wave and two lights, drawn thicker to fill the icon. In the Microsoft Store version the taskbar and Start icon is now full size, no longer shrunk on a coloured plate.
   还是原来的方波加两个指示灯，线条加粗、铺满整个图标。微软商店版在任务栏和开始菜单里的图标恢复为正常大小，不再缩小显示在一块彩色底板上。
 - **Fixed in beta.7 / beta.7 修复**:
@@ -86,7 +90,7 @@ Windows 可能提示「未知发布者」，点「更多信息」→「仍要运
 - Terminal mode and live plots
 - Many ports at once: tabs, ports in their own windows, news on other tabs
 - Multi-line send (text or HEX), history, timed send, saved command lists (also in their own window), checksums, file send (also XMODEM / YMODEM), test sequences, save or capture the log
-- Frame decoding: Modbus RTU, SLCAN and your own TOML protocols, with plots of any field
+- Frame decoding: Modbus RTU, SLCAN and your own TOML protocols, with plots of any field; frames built from field values
 - DTR / RTS control and timed sequences, CTS / DSR / RI / CD status, BREAK
 - MCP server for AI agents (AI page → enable → copy the `claude mcp add …` command, or the Claude Desktop config), on this computer or optionally the local network; every change an agent makes waits for your approval, and its lines are marked AI
 - `serialbot-cli` for the terminal: one-shot commands, an interactive and a full-screen terminal, scripts, the MCP server

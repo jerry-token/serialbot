@@ -77,10 +77,11 @@ SerialBot 补上的就是这一环，让 Agent 直接面对设备：
 - 🧮 HEX 发送可自动追加校验：CRC-8、CRC-16（Modbus、CCITT）、CRC-32、XOR、SUM8、LRC。
 - ⏲️ 定时发送、📋 扩展命令列表（点一下发送，或整组按顺序执行；⧉ 可把命令列表放到独立窗口，并单独选择发往哪个端口）、📄 发送文件：分块直接发送，或用 XMODEM（128 / 1K）、YMODEM 发给 MCU 的 bootloader（终端里 `/send-file --ymodem fw.bin`，命令行 `serialbot-cli send <端口> --file fw.bin --protocol ymodem`）。
 - 🧩 **帧解析窗口**（日志上方的 ▤ 按钮）：把端口收发的数据按 **Modbus RTU** 或 **SLCAN**（CAN 适配器）逐条解析，一行一条消息：功能码、从站、按地址列出的寄存器、CAN ID 和数据，并校验 CRC。点开一行可看各字段及其对应的字节，任何数值字段都能画成曲线。先收数据、后选协议，之前的数据也会被解析。**自定义协议**只需一个小 TOML 文件（帧头、长度、校验、带名称/单位/缩放的字段），可在内置编辑器里编写，粘贴字节即时预览，见 [docs/protocols.zh-CN.md](docs/protocols.zh-CN.md)。
+- 🛠️ **组帧**（帧解析窗口里的「组帧…」）：选一个自定义协议或模板（Modbus 请求等五个），填好各个字段，SerialBot 会算出长度、个数和校验，显示这一帧的解析结果，并发送出去。在终端里用 `serialbot-cli send <端口> --frame <协议> --field 名称=值` 也能组帧。
 - 🧪 **测试序列**（日志上方的 🔁）：由 `send`、`expect`（回复须在超时内匹配的正则）、`wait`、`dtr` / `rts`、`mark` 组成的脚本，运行 N 轮或直到停止，适合老化测试和产线检测。统计通过和失败的轮次，显示每轮耗时和失败的步骤，可复制纯文本报告；命令分组一键转成脚本。同样的脚本也能在终端运行：`serialbot-cli run <端口> test.txt --runs 100`。
 
 **AI 能用，你说了算**
-- 🤖 内置 MCP 服务：Claude Code、Claude Desktop 等 AI 工具可以列出和打开串口、收发数据、等待回复、控制 DTR / RTS，用的就是你在窗口里看到的会话。智能体还能直接读取解析好的数据（`io.read` 加 `decode`：Modbus RTU、SLCAN 或你的自定义协议文件），看到的是字段和校验结果，不用自己数字节。
+- 🤖 内置 MCP 服务：Claude Code、Claude Desktop 等 AI 工具可以列出和打开串口、收发数据、等待回复、控制 DTR / RTS，用的就是你在窗口里看到的会话。智能体还能直接读取解析好的数据（`io.read` 加 `decode`：Modbus RTU、SLCAN 或你的自定义协议文件），看到的是字段和校验结果，不用自己数字节。智能体也能按字段值组帧发送（`io.write` 加 `frame`），不用自己算 CRC。
 - ✅ AI 要发送数据、切换信号线，或者打开、关闭、重新配置串口之前，SerialBot 会先问你：**允许一次**、**本会话都允许**或**拒绝**（60 秒不处理自动拒绝）。
 - 🟣 AI 做的每件事在日志里都带 **AI** 标记；在状态栏关掉 **允许 AI**，AI 就不能再操作这个会话。
 - 🔒 MCP 服务默认关闭，默认只监听 `127.0.0.1`，始终需要令牌；需要时也可以开放给局域网 (`0.0.0.0`)。
@@ -242,6 +243,7 @@ serialbot-cli ports                                   # 列出串口（也支持
 serialbot-cli send /dev/ttyUSB0 AT --expect OK       # 发送并等待回复；超时退出码为 1
 serialbot-cli monitor /dev/ttyUSB0 --until 'boot ok'  # 只接收（文本、--hex 或 --json 逐行）
 serialbot-cli monitor /dev/ttyUSB0 --decode modbus-rtu # 每条消息一行（或 slcan、自定义 .toml）
+serialbot-cli send /dev/ttyUSB0 --frame template:modbus-requests --field slave=1 --field function=3 --field register=0 --field 'count or value=2'  # 按字段组帧，自动算 CRC
 serialbot-cli signal /dev/ttyUSB0 dtr=0 100ms dtr=1   # DTR/RTS 时序、BREAK
 serialbot-cli run /dev/ttyUSB0 boot.txt               # 脚本：send、expect、wait、dtr、rts、mark……
 serialbot-cli run /dev/ttyUSB0 boot.txt --runs 100  # 跑 100 轮后打印统计（--keep-going）
@@ -283,6 +285,7 @@ serialbot-cli mcp serve                               # 不打开 App 也能运�
 - [x] 接收数值的波形图
 - [x] 测试序列：send / expect 脚本跑 N 轮，生成报告
 - [x] 帧解析：Modbus RTU、SLCAN，以及用 TOML 描述的自定义协议
+- [x] 按字段值组帧：App、终端和 AI 都能用
 - [ ] 内置 AI 助手「小波」
 - [ ] JS 脚本
 - [ ] BLE
