@@ -303,12 +303,29 @@ async fn reads_decode_messages_with_built_in_and_user_protocols() {
         json!({"port": "mock0", "alias": "plc"}),
     )
     .await;
-    ok(
-        &client,
-        "io.write",
-        json!({"session": "plc", "hex": "01 03 00 00 00 02 C4 0B"}),
-    )
-    .await;
+    // The request is built from field values; the CRC is worked out.
+    let request = json!({"session": "plc", "frame": {
+        "protocol": "template:modbus-requests",
+        "values": {"slave": "1", "function": "Read holding registers", "register": "0", "count or value": "2"},
+    }});
+    let written = ok(&client, "io.write", request).await;
+    assert_eq!(written["bytes"], 8);
+    assert_eq!(
+        h.device("mock0").take_written(),
+        [0x01, 0x03, 0x00, 0x00, 0x00, 0x02, 0xC4, 0x0B]
+    );
+    let bad = json!({"session": "plc", "frame": {"protocol": "template:modbus-requests", "values": {"slave": "300"}}});
+    let e = err(&client, "io.write", bad).await;
+    assert!(e.contains("slave"), "{e}");
+    let both = json!({"session": "plc", "hex": "01", "frame": {"protocol": "user:line"}});
+    assert!(
+        err(&client, "io.write", both)
+            .await
+            .contains("not more than one")
+    );
+    let unknown = json!({"session": "plc", "frame": {"protocol": "modbus-rtu"}});
+    let e = err(&client, "io.write", unknown).await;
+    assert!(e.contains("user:line, template:example"), "{e}");
     h.device("mock0")
         .send(&[0x01, 0x03, 0x04, 0x00, 0xE7, 0x01, 0xA2, 0xCA, 0x2D]);
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
@@ -353,6 +370,11 @@ async fn reads_decode_messages_with_built_in_and_user_protocols() {
     )
     .await;
     assert!(e.contains("modbus-rtu, slcan, user:line"), "{e}");
+    // Frames are built from the user's protocol files too.
+    let line =
+        json!({"session": "plc", "frame": {"protocol": "user:line", "values": {"text": "hi"}}});
+    ok(&client, "io.write", line).await;
+    assert_eq!(h.device("mock0").take_written(), b"hi\n");
     client.cancel().await.unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }

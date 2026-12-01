@@ -303,6 +303,48 @@ pub fn find_decoder(
     ))
 }
 
+/// The description frames are built from: a protocol file in `dir`
+/// (`user:thermostat` or `thermostat`), a template (`template:modbus-requests`,
+/// see [`custom::TEMPLATES`]) or the path of a `.toml` file. Built-in
+/// decoders such as `modbus-rtu` have no description to build from; asking
+/// for one, or for something unknown, fails with the descriptions there are.
+/// A broken file fails with its mistake.
+pub fn find_custom(spec: &str, dir: Option<&std::path::Path>) -> Result<custom::Custom, String> {
+    if let Some(id) = spec.strip_prefix("template:") {
+        if let Some(t) = custom::TEMPLATES
+            .iter()
+            .find(|t| t.id.eq_ignore_ascii_case(id))
+        {
+            return custom::parse(t.text);
+        }
+    } else {
+        let stem = spec.strip_prefix("user:").unwrap_or(spec);
+        let in_dir = dir
+            .map(|d| d.join(format!("{stem}.toml")))
+            .filter(|p| p.is_file());
+        let path = in_dir.or_else(|| {
+            let p = std::path::PathBuf::from(spec);
+            p.is_file().then_some(p)
+        });
+        if let Some(path) = path {
+            return custom::load(&path).map_err(|e| format!("{}: {e}", path.display()));
+        }
+    }
+    let mut known: Vec<String> = Vec::new();
+    if let Some(d) = dir {
+        known.extend(custom::load_dir(d).into_iter().map(|p| p.id));
+    }
+    known.extend(
+        custom::TEMPLATES
+            .iter()
+            .map(|t| format!("template:{}", t.id)),
+    );
+    Err(format!(
+        "no description {spec:?} to build frames from; there are: {}",
+        known.join(", ")
+    ))
+}
+
 /// Decodes a whole recording at once: each `(direction, timestamp_us,
 /// bytes)` in order, then whatever is left. Frames come out in the order
 /// they ended.

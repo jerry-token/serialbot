@@ -2610,6 +2610,26 @@ describe("Frames window", () => {
     expect(screen.queryByRole("region", { name: "Protocol editor" })).toBeNull();
     expect(screen.getByLabelText("Protocol")).toHaveValue("user:board");
 
+    // A template replaces an unchanged description at once; its sample is built.
+    await user.click(screen.getByRole("button", { name: "Edit protocol…" }));
+    await user.selectOptions(await screen.findByLabelText("Start from a template"), "modbus-requests");
+    expect(screen.getByLabelText("Description (TOML)")).toHaveValue('name = "Modbus"\n');
+    await waitFor(() =>
+      expect(screen.getByLabelText("Sample bytes (hex, as received)")).toHaveValue("01 03 00 00 00 02 C4 0B"),
+    );
+    // A changed one is replaced only when asked.
+    fireEvent.change(screen.getByLabelText("Description (TOML)"), { target: { value: "mine" } });
+    await user.selectOptions(screen.getByLabelText("Start from a template"), "example");
+    const ask = within(screen.getByRole("alertdialog"));
+    expect(ask.getByText(/Unsaved changes are lost/)).toBeInTheDocument();
+    await user.click(ask.getByRole("button", { name: "Keep mine" }));
+    expect(screen.getByLabelText("Description (TOML)")).toHaveValue("mine");
+    await user.selectOptions(screen.getByLabelText("Start from a template"), "example");
+    await user.click(screen.getByRole("button", { name: "Replace" }));
+    expect(screen.getByLabelText("Description (TOML)")).toHaveValue('name = "Example"\n');
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Close" }));
+
     // A file of the user's opens as it is.
     await user.click(screen.getByRole("button", { name: "Edit protocol…" }));
     expect(await screen.findByLabelText("File name")).toHaveValue("board");

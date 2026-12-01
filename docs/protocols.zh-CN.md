@@ -109,6 +109,37 @@ type = "bytes"
 | `of`、`bits` | 用于 `bits`：前面的字段，以及取哪几位（`"3..5"` 或 `"7"`）。 |
 | `summary` | `true` 表示放进帧的一行摘要。都没写时，摘要显示前四个字段。 |
 
+## 组帧
+
+帧解析窗口也能组帧：点 **组帧…**，选一个自己的协议或模板，再填写各个字段。SerialBot 按描述把字节拼好：长度、个数字段和校验留空时会自动算出，
+`bits` 字段会写进所在的字节；边输入边显示组好的帧和它的解析结果。点 **发送** 把帧发到帧解析窗口所选的串口；点 **复制十六进制** 把字节复制到剪贴板。
+某个值放不下时，会指出是哪个字段。
+
+值的写法与帧解析窗口里看到的一致：
+
+| 字段 | 写法 |
+|---|---|
+| 数值 | 字段有 `scale` / `add` 时，按单位写，如 `23.1`；要写原始值就用 `0x1F` 或 `0b101`。 |
+| 有名称的值 | 写名称，如 `Read holding registers`（不分大小写），也可以写数字。 |
+| `bytes` | 十六进制：`01 02 FF`。 |
+| `ascii` | 原样写文本；其他字节用 `\r`、`\n`、`\t`、`\0`、`\\` 和 `\xNN`。 |
+| 数组（`count`） | 各个值之间用空格、逗号或分号隔开。 |
+
+模板是现成的协议描述，可以从它们改起：`example`、`modbus-requests`、`stx-etx-bcc`、`fixed-sum` 和 `length-ccitt`。
+在编辑器里，**从模板开始** 会用模板替换当前描述，并填好它的示例字节。
+
+命令行版 `serialbot-cli` 用 `--frame` 组帧，每个值写一个 `--field`：
+
+```sh
+serialbot-cli send COM3 --frame template:modbus-requests \
+  --field slave=1 --field "function=Read holding registers" \
+  --field register=0 --field "count or value=2"          # 发送 01 03 00 00 00 02 C4 0B
+serialbot-cli send COM3 --frame thermostat --field "cmd=Read temperature"
+```
+
+AI 用 `io.write` 组帧，写法相同：`{"session": "plc", "frame": {"protocol":
+"user:thermostat", "values": {"cmd": "Read temperature"}}}`。
+
 ## 出错时
 
 文件里的错误会带行号显示，在帧解析窗口和 `serialbot-cli` 里都一样：

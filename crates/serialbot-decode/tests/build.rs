@@ -372,3 +372,60 @@ fn every_template_parses_and_builds_its_sample() {
     // The request every Modbus tool sends to read two registers from slave 1.
     assert_eq!(hex(&read), "01 03 00 00 00 02 C4 0B");
 }
+
+#[test]
+fn descriptions_are_found_by_template_file_or_path() {
+    let dir = TempDir::new("find-custom");
+    let file = dir.path().join("board.toml");
+    let text = custom::TEMPLATES
+        .iter()
+        .find(|t| t.id == "fixed-sum")
+        .expect("the fixed-sum template")
+        .text;
+    std::fs::write(&file, text).expect("writing the file");
+    std::fs::write(dir.path().join("broken.toml"), "oops = 1\n").expect("writing the file");
+    let modbus = serialbot_decode::find_custom("template:modbus-requests", None).expect("found");
+    let sample = &custom::TEMPLATES[1].sample;
+    assert_eq!(
+        modbus.encode(&values(sample), Lang::En),
+        Ok(vec![0x01, 0x03, 0x00, 0x00, 0x00, 0x02, 0xC4, 0x0B])
+    );
+    for spec in ["user:board", "board"] {
+        assert!(
+            serialbot_decode::find_custom(spec, Some(dir.path())).is_ok(),
+            "{spec}"
+        );
+    }
+    let path = file.to_string_lossy().into_owned();
+    assert!(serialbot_decode::find_custom(&path, None).is_ok());
+    let broken = serialbot_decode::find_custom("broken", Some(dir.path())).expect_err("a mistake");
+    assert!(broken.contains("broken.toml"), "{broken}");
+    for spec in ["modbus-rtu", "template:nope", "nope"] {
+        let e = serialbot_decode::find_custom(spec, Some(dir.path())).expect_err("unknown");
+        assert!(
+            e.contains("user:board") && e.contains("template:modbus-requests"),
+            "{e}"
+        );
+    }
+}
+
+/// A folder removed when dropped.
+struct TempDir(std::path::PathBuf);
+
+impl TempDir {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("serialbot-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&path).expect("a temporary folder");
+        Self(path)
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}

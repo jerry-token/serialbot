@@ -165,6 +165,27 @@ pub(crate) struct WriteArgs {
     /// or `hex`.
     #[serde(default)]
     pub hex: Option<String>,
+    /// A frame to build and send instead of `text` / `hex`: the
+    /// description and the field values. Length, count and checksum fields
+    /// left out are worked out.
+    #[serde(default)]
+    pub frame: Option<FrameArgs>,
+}
+
+/// A frame built from field values (`io.write` with `frame`).
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(crate) struct FrameArgs {
+    /// The description: "user:<name>" for the user's protocol files or
+    /// "template:<id>" ("template:modbus-requests", "template:example",
+    /// "template:stx-etx-bcc", "template:fixed-sum",
+    /// "template:length-ccitt").
+    pub protocol: String,
+    /// Field values by field name: decimal numbers (in the field's unit
+    /// when it is scaled), "0x"/"0b" raw values, a value's name such as
+    /// "Read holding registers", hex for byte fields, text with \r \n
+    /// \xNN escapes for ascii fields, arrays separated by spaces or commas.
+    #[serde(default)]
+    pub values: std::collections::BTreeMap<String, String>,
 }
 
 /// Arguments of `io.read`.
@@ -927,9 +948,18 @@ impl SerialTools {
             .ok_or_else(|| format!("session {id} closed while opening"))
     }
 
+    /// The bytes of `frame`; `text` and `hex` may not be given with it.
+    fn build_frame(&self, args: &WriteArgs, frame: &FrameArgs) -> Result<Vec<u8>, String> {
+        if args.text.is_some() || args.hex.is_some() {
+            return Err("give either `frame`, `text` or `hex`, not more than one".into());
+        }
+        serialbot_decode::find_custom(&frame.protocol, self.protocols_dir.as_deref())?
+            .encode(&frame.values, serialbot_decode::Lang::En)
+    }
+
     #[tool(
         name = "io.write",
-        description = "Send bytes to a session. Returns the cursor taken just before sending; pass it to io.wait_for to wait for the reply.",
+        description = "Send bytes to a session: text, hex, or a frame built from field values (frame: {protocol: \"user:<name>\" or \"template:<id>\", values}). Returns the cursor taken just before sending; pass it to io.wait_for to wait for the reply.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -940,7 +970,10 @@ impl SerialTools {
         &self,
         Parameters(args): Parameters<WriteArgs>,
     ) -> Result<Json<WriteOut>, String> {
-        let data = payload::outgoing(args.text.as_deref(), args.hex.as_deref())?;
+        let data = match &args.frame {
+            Some(frame) => self.build_frame(&args, frame)?,
+            None => payload::outgoing(args.text.as_deref(), args.hex.as_deref())?,
+        };
         let session = self.session(&args.session)?;
         self.ask("io.write", Some(&session), "", guard::preview(&data))
             .await?;
