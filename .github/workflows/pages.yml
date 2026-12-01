@@ -7,9 +7,9 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: ["site/**", "docs/images/**", "README*.md", ".github/workflows/pages.yml"]
+    paths: ["site/**", "docs/images/**", "README*.md", "app/src-tauri/icons/128x128.png", ".github/workflows/pages.yml"]
   pull_request:
-    paths: ["site/**", "docs/images/**", "README*.md", ".github/workflows/pages.yml"]
+    paths: ["site/**", "docs/images/**", "README*.md", "app/src-tauri/icons/128x128.png", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 concurrency:
