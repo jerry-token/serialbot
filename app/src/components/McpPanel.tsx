@@ -16,7 +16,8 @@ interface Props {
   onClientConfig: (client: McpClientId) => Promise<ClientConfig>;
 }
 
-const CLIENTS: { id: McpClientId; name: string }[] = [
+/** The MCP clients the AI page offers settings for, in the order shown. */
+export const CLIENTS: { id: McpClientId; name: string }[] = [
   { id: "claude-desktop", name: "Claude Desktop" },
   { id: "cursor", name: "Cursor" },
   { id: "vscode", name: "VS Code" },
