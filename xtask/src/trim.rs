@@ -102,7 +102,7 @@ pub(crate) fn trim(target: &Path, cap: u64) -> io::Result<Report> {
         if gone.is_ok() {
             report.after = report.after.saturating_sub(freed);
             let shown = path.strip_prefix(target).unwrap_or(&path);
-            report.removed.push(shown.display().to_string());
+            report.removed.push(slashed(shown));
         }
     }
     Ok(report)
@@ -222,6 +222,15 @@ pub(crate) fn gigabytes(bytes: u64) -> String {
     format!("{gb:.1} GB")
 }
 
+/// `path` with `/` between its parts on every system, so reports and tests
+/// read the same on Windows.
+fn slashed(path: &Path) -> String {
+    path.components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,6 +268,12 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn reported_paths_use_slashes() {
+        let path = Path::new("debug").join("incremental").join("a");
+        assert_eq!(slashed(&path), "debug/incremental/a");
     }
 
     #[test]
