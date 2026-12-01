@@ -172,7 +172,11 @@ def index_resources(folder: Path, work: Path) -> None:
         check=True,
     )
     dump = work / "resources.xml"
-    subprocess.run([pri, "dump", "/if", str(folder / "resources.pri"), "/of", str(dump), "/o"], check=True)
+    # Detailed: every candidate of a resource, not only the default one.
+    subprocess.run(
+        [pri, "dump", "/if", str(folder / "resources.pri"), "/of", str(dump), "/dt", "detailed", "/o"],
+        check=True,
+    )
     missing = missing_icons(dump.read_text(encoding="utf-8", errors="replace"))
     if missing:
         raise SystemExit(f"resources.pri lacks {', '.join(missing)}: the taskbar icon would be small")
