@@ -91,7 +91,7 @@ export function ProtocolEditor({ t, backend, lang, source, onSaved, onClose }: P
         <button type="button" className="primary" disabled={name.trim() === ""} onClick={save}>
           {t.protocolSave}
         </button>
-        <button type="button" onClick={onClose}>
+        <button type="button" className="close" onClick={onClose}>
           {t.protocolClose}
         </button>
         {note && (

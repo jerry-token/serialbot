@@ -142,6 +142,30 @@ const fake: Record<string, unknown> = {
   }),
   previewProtocol: async () => frames.slice(0, 6),
   saveProtocol: async (name: string) => `user:${name}`,
+  // The frame builder: a long template name and many fields.
+  protocolTemplates: async () => [
+    {
+      id: "example",
+      name: "A template with a rather long name to test the select box",
+      text: 'name = "Example"\n',
+      sample: [["cmd", "Temperature"]],
+    },
+  ],
+  frameForm: async () =>
+    ["len", "cmd", "a-field-with-a-long-name-that-has-to-wrap", "temp", "count", "data"].map((name, i) => ({
+      name,
+      kind: i === 3 ? "decimal" : i === 5 ? "bytes" : "integer",
+      values: i === 1 ? [[0x81, "Temperature"]] : [],
+      unit: i === 3 ? "°C" : null,
+      fill: i === 0 ? { kind: "length" } : i === 4 ? { kind: "countOf", of: "data" } : null,
+      when: [],
+      array: false,
+    })),
+  buildFrame: async () => ({
+    bytes: Array.from({ length: 64 }, (_, i) => i),
+    hex: Array.from({ length: 64 }, (_, i) => i.toString(16).padStart(2, "0").toUpperCase()).join(" "),
+    frame: frames[0],
+  }),
   // Frames with long names and summaries, every status, for the frames window.
   protocols: async () => [
     { id: "modbus-rtu", name: "Modbus RTU" },

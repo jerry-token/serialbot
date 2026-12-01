@@ -274,6 +274,32 @@ mod ipc {
     }
 
     #[tauri::command(async)]
+    pub(crate) fn protocol_templates(
+        state: tauri::State<'_, AppState>,
+        lang: String,
+    ) -> Vec<crate::commands::TemplateDto> {
+        state.protocol_templates(&lang)
+    }
+
+    #[tauri::command(async)]
+    pub(crate) fn frame_form(
+        state: tauri::State<'_, AppState>,
+        text: String,
+    ) -> Result<Vec<serialbot_decode::custom::FormField>, String> {
+        state.frame_form(&text)
+    }
+
+    #[tauri::command(async)]
+    pub(crate) fn build_frame(
+        state: tauri::State<'_, AppState>,
+        text: String,
+        values: std::collections::BTreeMap<String, String>,
+        lang: String,
+    ) -> Result<crate::commands::BuiltFrame, String> {
+        state.build_frame(&text, &values, &lang)
+    }
+
+    #[tauri::command(async)]
     pub(crate) fn save_protocol(
         state: tauri::State<'_, AppState>,
         name: String,
@@ -585,6 +611,9 @@ pub fn run() -> Result<(), tauri::Error> {
             ipc::open_protocols_dir,
             ipc::protocol_source,
             ipc::preview_protocol,
+            ipc::protocol_templates,
+            ipc::frame_form,
+            ipc::build_frame,
             ipc::save_protocol,
             ipc::read_frames,
             ipc::start_sequence,
