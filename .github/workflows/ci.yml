@@ -91,7 +91,10 @@ jobs:
         uses: ./.github/actions/linux-deps
       - run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace --all-targets --locked
+      - uses: taiki-e/install-action@nextest
+      # nextest ends a test that hangs and fails it by name (.config/nextest.toml),
+      # instead of the job running until it is cancelled with no word on why.
+      - run: cargo nextest run --workspace --all-targets --locked --profile ci
       - run: cargo test --workspace --doc --locked
 
   msrv:
@@ -129,7 +132,8 @@ jobs:
       - run: rustup component add llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@cargo-llvm-cov
-      - run: cargo llvm-cov --workspace --exclude xtask --locked --fail-under-lines 85 --summary-only
+      - uses: taiki-e/install-action@nextest
+      - run: cargo llvm-cov nextest --workspace --exclude xtask --locked --profile ci --fail-under-lines 85 --summary-only
 
   frontend:
     name: Frontend

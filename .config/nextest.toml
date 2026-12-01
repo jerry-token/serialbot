@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Test runner settings for CI (cargo nextest run --profile ci).
+#
+# A test that hangs must fail with its name, not leave a job running until
+# GitHub cancels it without a word: after 60 s a test is reported as slow,
+# after 4 periods (4 minutes) it is ended and fails. Every test runs in its
+# own process, so one test's leftovers cannot block another.
+
+[profile.ci]
+slow-timeout = { period = "60s", terminate-after = 4 }
+fail-fast = false
+# Print the output of failing and hung tests at the end, where it is easy to find.
+failure-output = "immediate-final"

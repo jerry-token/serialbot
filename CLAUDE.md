@@ -153,7 +153,8 @@ Not automated, still required, in English and Chinese alike:
     `npm run e2e`
 - `xtask` — `cargo xtask check|policy|commit-msg|hooks`: the quality gates above
 - `.github/workflows/ci.yml` — fmt, clippy, tests, MSRV, docs, coverage gate,
-  license/advisory checks. PRs run on Linux x64; the Windows/macOS/Linux x64
+  license/advisory checks. Tests and coverage run with `cargo nextest` (`.config/nextest.toml`):
+  a test that hangs is ended after 4 minutes and fails by name. PRs run on Linux x64; the Windows/macOS/Linux x64
   and arm64 matrix runs on `main`, weekly and on demand (Actions minutes for
   macOS/Windows are expensive), and so does the Linux arm64 packaging check.
   A red `main` run is fixed before anything else is merged.
