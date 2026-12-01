@@ -166,6 +166,7 @@ def index_resources(folder: Path, work: Path) -> None:
     config = work / "priconfig.xml"
     pri = sdk_tool("makepri")
     subprocess.run([pri, "createconfig", "/cf", str(config), "/dq", LANGUAGES, "/o"], check=True)
+    config.write_text(single_package(config.read_text(encoding="utf-8")), encoding="utf-8")
     subprocess.run(
         [pri, "new", "/pr", str(folder), "/cf", str(config),
          "/mn", str(folder / "AppxManifest.xml"), "/of", str(folder / "resources.pri"), "/o"],
@@ -180,6 +181,19 @@ def index_resources(folder: Path, work: Path) -> None:
     missing = missing_icons(dump.read_text(encoding="utf-8", errors="replace"))
     if missing:
         raise SystemExit(f"resources.pri lacks {', '.join(missing)}: the taskbar icon would be small")
+
+
+def single_package(config: str) -> str:
+    """`makepri createconfig`'s config without its <packaging> section.
+
+    That section splits scales and languages into resource packages for a
+    bundle; this is one package, so resources.pri has to hold every scale
+    (with it, only scale-100 icons were indexed).
+
+    >>> single_package('<resources><index/><packaging><autoResourcePackage qualifier="Scale" /></packaging></resources>')
+    '<resources><index/></resources>'
+    """
+    return re.sub(r"\s*<packaging>.*?</packaging>", "", config, flags=re.S)
 
 
 def missing_icons(dump: str) -> list[str]:
