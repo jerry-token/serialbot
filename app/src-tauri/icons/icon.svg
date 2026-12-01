@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- SerialBot app icon: a square wave (the serial line) over two status
+       lights. Every PNG, .ico and .icns in this folder is made from this
+       file: `npm run icons` in app/. -->
+  <rect x="24" y="24" width="976" height="976" rx="220" fill="#1A2647" />
+  <path d="M118 268 H262 V590 H392 V268 H632 V590 H762 V268 H906" fill="none" stroke="#45E0D0" stroke-width="96" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="392" cy="806" r="74" fill="#FFB547"/>
+  <circle cx="632" cy="806" r="74" fill="#45E0D0"/>
+</svg>

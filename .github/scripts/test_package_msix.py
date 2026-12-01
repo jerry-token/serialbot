@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+import msix_icons  # noqa: E402
 import package_msix  # noqa: E402
 
 NS = {
@@ -55,7 +56,33 @@ class Msix(unittest.TestCase):
             self.assertTrue((folder / name).is_file(), name)
         for asset in package_msix.ASSETS:
             self.assertIn(f"Assets\\{asset}", text)
-            self.assertTrue((folder / "Assets" / asset).is_file(), asset)
+            # Named without qualifiers; Windows finds the qualified files.
+            stem = asset.removesuffix(".png")
+            self.assertTrue((folder / "Assets" / f"{stem}.scale-100.png").is_file(), asset)
+        for name in msix_icons.icon_files():
+            self.assertTrue((folder / "Assets" / name).is_file(), name)
+
+    def test_the_icons_are_made_and_have_their_sizes(self):
+        # A missing or stale icon would leave the taskbar icon small on a
+        # plate: `npm run icons` in app/ makes them again.
+        for name, size in msix_icons.icon_files().items():
+            path = package_msix.MSIX_ICONS / name
+            self.assertTrue(path.is_file(), f"{name}: run `npm run icons` in app/")
+            self.assertEqual(msix_icons.png_size(path), (size, size), name)
+        sizes = {int(n.split("targetsize-")[1].split("_")[0].split(".")[0])
+                 for n in msix_icons.icon_files() if "targetsize-" in n}
+        for size in [16, 24, 32, 48, 256]:
+            self.assertIn(size, sizes)
+        for form in ["_altform-unplated", "_altform-lightunplated"]:
+            self.assertIn(f"Square44x44Logo.targetsize-24{form}.png", msix_icons.icon_files())
+
+    def test_a_dump_without_the_icons_is_caught(self):
+        every = "\n".join(f"Assets\\{n}" for n in msix_icons.icon_files())
+        self.assertEqual(package_msix.missing_icons(every), [])
+        self.assertIn(
+            "Square44x44Logo.targetsize-24_altform-unplated.png",
+            package_msix.missing_icons(every.replace("targetsize-24_altform-unplated", "x")),
+        )
 
     def test_store_versions_only_grow(self):
         made = ["0.3.0-alpha.1", "0.3.0-beta.1", "0.3.0-beta.2", "0.3.0-rc.1", "0.3.0", "0.3.1-beta.1", "0.4.0-beta.1"]
@@ -67,8 +94,9 @@ class Msix(unittest.TestCase):
                 package_msix.store_version(bad)
 
     def test_examples(self):
-        failed, _ = doctest.testmod(package_msix)
-        self.assertEqual(failed, 0)
+        for module in [package_msix, msix_icons]:
+            failed, _ = doctest.testmod(module)
+            self.assertEqual(failed, 0, module.__name__)
 
 
 if __name__ == "__main__":
