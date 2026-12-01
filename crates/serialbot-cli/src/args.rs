@@ -287,7 +287,7 @@ impl Ending {
 
 /// Options of `send`.
 #[derive(Debug, Args)]
-#[command(group(ArgGroup::new("payload").required(true).args(["text", "hex", "file"])))]
+#[command(group(ArgGroup::new("payload").required(true).args(["text", "hex", "file", "frame"])))]
 pub struct SendArgs {
     /// Port and its settings.
     #[command(flatten)]
@@ -309,6 +309,13 @@ pub struct SendArgs {
     /// Checksum appended to the data.
     #[arg(long, value_enum)]
     pub checksum: Option<Checksum>,
+    /// Build a frame from field values with this description: a protocol
+    /// file in the protocols folder, `template:<id>` or a `.toml` file.
+    #[arg(long, value_name = "PROTOCOL", conflicts_with_all = ["text", "hex", "file", "checksum"])]
+    pub frame: Option<String>,
+    /// A field value of `--frame`, as `name=value` (repeatable).
+    #[arg(long = "field", value_name = "NAME=VALUE", value_parser = parse_field)]
+    pub fields: Vec<(String, String)>,
     /// Wait for a reply matching this regular expression.
     #[arg(long, value_parser = parse_regex, value_name = "REGEX")]
     pub expect: Option<Regex>,
@@ -592,6 +599,16 @@ pub struct SignalArgs {
     /// Send a BREAK of this length last.
     #[arg(long = "break", value_parser = parse_duration, value_name = "DURATION")]
     pub r#break: Option<Duration>,
+}
+
+/// `name=value` of `send --field`; the value may contain `=` and be empty.
+fn parse_field(text: &str) -> Result<(String, String), String> {
+    match text.split_once('=') {
+        Some((name, value)) if !name.trim().is_empty() => {
+            Ok((name.trim().to_owned(), value.to_owned()))
+        }
+        _ => Err(format!("expected name=value, got {text:?}")),
+    }
 }
 
 fn parse_regex(text: &str) -> Result<Regex, String> {

@@ -39,9 +39,21 @@ const READ_STEP: usize = 64 * 1024;
 /// 0 delivered; 1 the receiver did not start within `--timeout` (60s),
 /// refused blocks or cancelled; 4 the device went away before the data was
 /// in.
-pub fn run(args: &SendArgs, manager: &SessionManager, out: &mut Output<'_>) -> Result<(), Failure> {
+///
+/// With `--frame` the data is a frame built from the `--field` values by a
+/// description from `protocols_dir`, a template or a `.toml` file; a value
+/// that does not fit is a usage error (2), named before the port is opened.
+pub fn run(
+    args: &SendArgs,
+    manager: &SessionManager,
+    protocols_dir: Option<&std::path::Path>,
+    out: &mut Output<'_>,
+) -> Result<(), Failure> {
     let s = out.strings();
-    let data = payload(args, s)?;
+    let data = match &args.frame {
+        Some(spec) => frame(spec, &args.fields, protocols_dir, out.lang())?,
+        None => payload(args, s)?,
+    };
     let session = open(manager, &args.port, s)?;
     let result = match args.protocol {
         Some(protocol) => transfer(&session, args, protocol, &data, out),
@@ -52,10 +64,31 @@ pub fn run(args: &SendArgs, manager: &SessionManager, out: &mut Output<'_>) -> R
     result
 }
 
+/// The frame `spec` builds from `fields`.
+fn frame(
+    spec: &str,
+    fields: &[(String, String)],
+    protocols_dir: Option<&std::path::Path>,
+    lang: crate::Lang,
+) -> Result<Vec<u8>, Failure> {
+    let lang = match lang {
+        crate::Lang::En => serialbot_decode::Lang::En,
+        crate::Lang::Zh => serialbot_decode::Lang::Zh,
+    };
+    let values = fields.iter().cloned().collect();
+    serialbot_decode::find_custom(spec, protocols_dir)
+        .and_then(|c| c.encode(&values, lang))
+        .map_err(|e| Failure::new(Exit::Usage, e))
+}
+
 /// The bytes to send: text (encoded, then checksum, then line ending), hex
 /// or a file's content (then checksum).
 fn payload(args: &SendArgs, s: &Strings) -> Result<Vec<u8>, Failure> {
     let usage = |message: String| Failure::new(Exit::Usage, message);
+    // clap's `requires` is not checked when the payload group is satisfied.
+    if !args.fields.is_empty() {
+        return Err(usage(s.field_needs_frame.to_owned()));
+    }
     let mut data = if let Some(text) = &args.text {
         encoding::encode_text(text, &args.encoding).map_err(|e| usage(e.to_string()))?
     } else if let Some(h) = &args.hex {
@@ -303,6 +336,60 @@ mod tests {
         assert_eq!(ran.code, 0, "{}", ran.err);
         assert_eq!(f.devices.lock().unwrap()["mock0"].take_written(), [0, 1, 2]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn builds_frames_from_field_values() {
+        let f = Fixture::new();
+        let ran = f.run(&[
+            "send",
+            "mock0",
+            "--frame",
+            "template:modbus-requests",
+            "--field",
+            "slave=1",
+            "--field",
+            "function=Read holding registers",
+            "--field",
+            "register=0",
+            "--field",
+            "count or value=2",
+        ]);
+        assert_eq!(ran.code, 0, "{}", ran.err);
+        assert_eq!(
+            f.devices.lock().unwrap()["mock0"].take_written(),
+            [0x01, 0x03, 0x00, 0x00, 0x00, 0x02, 0xC4, 0x0B]
+        );
+        // The protocols folder next to cli.json.
+        let dir = f.config_dir.join("protocols");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("line.toml"),
+            "name = \"Line\"\n[frame]\nend = \"0A\"\n[[field]]\nname = \"text\"\ntype = \"ascii\"\n",
+        )
+        .unwrap();
+        let ran = f.run(&["send", "mock0", "--frame", "line", "--field", "text=a=b"]);
+        assert_eq!(ran.code, 0, "{}", ran.err);
+        assert_eq!(f.devices.lock().unwrap()["mock0"].take_written(), b"a=b\n");
+        // Mistakes are named before the port is opened.
+        for (args, says) in [
+            (vec!["--frame", "line", "--field", "nope=1"], "nope"),
+            (vec!["--frame", "modbus-rtu"], "template:modbus-requests"),
+        ] {
+            let mut all = vec!["send", "mock1"];
+            all.extend(args);
+            let ran = f.run(&all);
+            assert_eq!(ran.code, Exit::Usage as u8, "{all:?}");
+            assert!(ran.err.contains(says), "{}", ran.err);
+        }
+        assert!(!f.devices.lock().unwrap().contains_key("mock1"));
+        for args in [
+            ["send", "mock0", "--frame", "line", "--hex", "01"],
+            ["send", "mock0", "--field", "text=x", "--hex", "01"],
+            ["send", "mock0", "--frame", "line", "--field", "=x"],
+        ] {
+            assert_eq!(f.run(&args).code, Exit::Usage as u8, "{args:?}");
+        }
     }
 
     #[test]

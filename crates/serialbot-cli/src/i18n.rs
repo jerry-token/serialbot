@@ -103,6 +103,8 @@ pub struct Strings {
     pub cannot_read: &'static str,
     /// The data to send is empty.
     pub empty_data: &'static str,
+    /// `--field` without `--frame`.
+    pub field_needs_frame: &'static str,
     /// Interactive terminal texts.
     pub term: &'static Term,
     /// MCP server texts.
@@ -436,6 +438,7 @@ static EN: Strings = Strings {
     modem_closed_early: "the device closed the port after the last block",
     cannot_read: "cannot read",
     empty_data: "nothing to send",
+    field_needs_frame: "--field gives a value for --frame; name the description with --frame",
     term: &EN_TERM,
     mcp: &EN_MCP,
     tui: &EN_TUI,
@@ -479,6 +482,14 @@ static EN: Strings = Strings {
         ("send.ending", "Line ending after text"),
         ("send.encoding", "Text encoding (utf-8, gbk, ...)"),
         ("send.checksum", "Checksum appended to the data"),
+        (
+            "send.frame",
+            "Build a frame from --field values: a protocol file in the protocols folder, template:modbus-requests (and the other templates) or a .toml file",
+        ),
+        (
+            "send.fields",
+            "A field value for --frame, as name=value; length, count and checksum fields left out are worked out",
+        ),
         (
             "send.expect",
             "Wait for a reply matching this regular expression",
@@ -753,6 +764,7 @@ static ZH: Strings = Strings {
     modem_closed_early: "设备在最后一块之后关闭了端口",
     cannot_read: "无法读取",
     empty_data: "没有要发送的数据",
+    field_needs_frame: "--field 是给 --frame 的字段值；请用 --frame 指定协议描述",
     term: &ZH_TERM,
     mcp: &ZH_MCP,
     tui: &ZH_TUI,
@@ -796,6 +808,14 @@ static ZH: Strings = Strings {
         ("send.ending", "文本后追加的行尾"),
         ("send.encoding", "文本编码（utf-8、gbk……）"),
         ("send.checksum", "追加在数据后的校验"),
+        (
+            "send.frame",
+            "按 --field 给出的字段值组帧：协议文件夹里的协议文件、template:modbus-requests 等模板，或一个 .toml 文件",
+        ),
+        (
+            "send.fields",
+            "--frame 的字段值，写成 名称=值；没给的长度、个数和校验字段会自动算出",
+        ),
         ("send.expect", "等待匹配这个正则表达式的回复"),
         (
             "send.timeout",

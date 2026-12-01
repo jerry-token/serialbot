@@ -12,6 +12,7 @@ import {
 import { type ChartFactory, chartThemeFromCss, loadUplotChart } from "./chart";
 import { browserStorage } from "./commands";
 import { PlotView } from "./components/PlotView";
+import { type BuilderSource, builderSourceFor, FrameBuilder } from "./components/FrameBuilder";
 import { ProtocolEditor } from "./components/ProtocolEditor";
 import { MAX_SERIES, PlotData } from "./plot";
 import { type Lang, strings } from "./i18n";
@@ -25,7 +26,11 @@ interface Props {
   storage?: Storage | null;
   /** Draws the chart of plotted fields (uPlot unless a test gives another). */
   createChart?: ChartFactory;
+  /** Copies text to the clipboard. */
+  copy?: (text: string) => Promise<void>;
 }
+
+const clipboardCopy = (text: string) => navigator.clipboard.writeText(text);
 
 /** Frames this window keeps; older ones scroll away. */
 export const KEEP_FRAMES = 5000;
@@ -87,6 +92,7 @@ export function FramesWindow({
   lang,
   storage = browserStorage(),
   createChart = loadUplotChart,
+  copy = clipboardCopy,
 }: Props) {
   const [prefs, setPrefs] = useState(() => loadPrefs(storage));
   const uiLang = resolveLanguage(prefs.language, lang);
@@ -104,6 +110,7 @@ export function FramesWindow({
   // been edited meanwhile.
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<ProtocolSource | null>(null);
+  const [building, setBuilding] = useState<BuilderSource | null>(null);
   // Fields drawn as curves, by name; every frame with a number there adds
   // a point.
   const [plotted, setPlotted] = useState<string[]>([]);
@@ -293,6 +300,27 @@ export function FramesWindow({
     );
   }
 
+  if (building) {
+    return (
+      <div className="frames-window">
+        <FrameBuilder
+          t={t}
+          backend={backend}
+          lang={frameLang}
+          protocols={protocols}
+          initial={building}
+          session={
+            picked && picked.state === "open"
+              ? { id: picked.id, label: picked.alias ? `${picked.alias} (${picked.port})` : picked.port }
+              : null
+          }
+          copy={copy}
+          onClose={() => setBuilding(null)}
+        />
+      </div>
+    );
+  }
+
   const needle = filter.trim().toLowerCase();
   const matching = needle
     ? frames.filter((f) =>
@@ -351,8 +379,16 @@ export function FramesWindow({
         >
           {t.protocolFiles}
         </button>
-        <button type="button" className="chip" title={t.editProtocolHint} onClick={startEditing}>
+        <button type="button" className="chip edit-protocol" title={t.editProtocolHint} onClick={startEditing}>
           {t.editProtocol}
+        </button>
+        <button
+          type="button"
+          className="chip build-frame"
+          title={t.buildFrameHint}
+          onClick={() => setBuilding(builderSourceFor(chosen?.id ?? null, protocols))}
+        >
+          {t.buildFrame}
         </button>
         <input
           className="grow"

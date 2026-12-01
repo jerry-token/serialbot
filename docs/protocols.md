@@ -118,6 +118,41 @@ Add `le` or `be` to a number type for its own byte order (`u16be`).
 | `of`, `bits` | For `bits`: the earlier field, and which bits (`"3..5"` or `"7"`). |
 | `summary` | `true` puts the field in the frame's one-line summary. Without any, the first four fields are shown. |
 
+## Building frames
+
+The frames window builds frames too: press **Build frame…**, pick one of your protocols or a
+template, and fill in the fields. SerialBot puts the bytes together as the description says: it
+works out the length, any count field and the checksum when you leave them empty, sets `bits`
+fields into their byte, and shows the frame and how it decodes as you type. **Send** writes it
+to the port the frames window shows; **Copy hex** puts the bytes on the clipboard. A value that
+does not fit is named instead, with its field.
+
+Values are written as you read them in the frames window:
+
+| Field | Write |
+|---|---|
+| Numbers | `23.1` in the field's unit when it has `scale` / `add`; `0x1F` or `0b101` for the raw value. |
+| Named values | The name, such as `Read holding registers` (any case), or the number. |
+| `bytes` | Hex: `01 02 FF`. |
+| `ascii` | The text as it is; `\r`, `\n`, `\t`, `\0`, `\\` and `\xNN` for other bytes. |
+| Arrays (`count`) | The values separated by spaces, commas or semicolons. |
+
+The templates are ready-made descriptions to start from: `example`, `modbus-requests`,
+`stx-etx-bcc`, `fixed-sum` and `length-ccitt`. In the editor, **Start from a template**
+replaces the description with one of them and fills in its sample bytes.
+
+`serialbot-cli` builds frames with `--frame` and one `--field` per value:
+
+```sh
+serialbot-cli send COM3 --frame template:modbus-requests \
+  --field slave=1 --field "function=Read holding registers" \
+  --field register=0 --field "count or value=2"          # sends 01 03 00 00 00 02 C4 0B
+serialbot-cli send COM3 --frame thermostat --field "cmd=Read temperature"
+```
+
+AI agents do the same with `io.write`: `{"session": "plc", "frame": {"protocol":
+"user:thermostat", "values": {"cmd": "Read temperature"}}}`.
+
 ## When something is wrong
 
 A mistake in the file is shown with its line, in the frames window and by `serialbot-cli`:

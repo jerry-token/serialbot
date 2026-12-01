@@ -163,10 +163,14 @@ for (const locale of ["en-US", "zh-CN"]) {
         await page.locator(".frame-fields button").first().click();
         await expect(page.locator(".frames-plot")).toBeVisible();
         await fits(page, "plotted field");
-        await page.locator(".frames-bar .chip").last().click();
+        await page.locator(".frames-bar .chip.edit-protocol").click();
         await expect(page.locator(".protocol-editor")).toBeVisible();
         await expect(page.locator(".preview-frames li").first()).toBeVisible();
         await fits(page, "protocol editor");
+        await page.locator(".protocol-editor .frames-bar .close").click();
+        await page.locator(".frames-bar .chip.build-frame").click();
+        await expect(page.locator(".frame-builder .frame-bytes")).toBeVisible();
+        await fits(page, "frame builder");
         expect(errors).toEqual([]);
       });
     });

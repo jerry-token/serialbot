@@ -18,6 +18,7 @@ import type {
   LogEntry,
   ClientConfig,
   DecodedFrame,
+  FormField,
   Protocol,
   McpClientId,
   McpSettings,
@@ -147,7 +148,7 @@ class FakeBackend implements Backend {
     if (this.failWrite) throw "session is Disconnected";
     this.written.push([id, Array.from(data)]);
     this.append(id, "tx", Array.from(data));
-    return 0;
+    return data.length;
   }
 
   async readLog(id: number, cursor: number, maxBytes: number): Promise<LogChunk> {
@@ -379,6 +380,52 @@ class FakeBackend implements Backend {
             status: "ok" as const,
           },
         ];
+  }
+
+  builds: Array<[string, Record<string, string>, string]> = [];
+
+  async protocolTemplates(lang: string) {
+    return [
+      { id: "example", name: lang === "zh" ? "示例" : "The example", text: 'name = "Example"\n', sample: [["cmd", "Temperature"], ["temp", "23.1"]] as [string, string][] },
+      { id: "modbus-requests", name: "Modbus RTU requests", text: 'name = "Modbus"\n', sample: [["slave", "1"], ["function", "Read holding registers"]] as [string, string][] },
+    ];
+  }
+
+  async frameForm(text: string): Promise<FormField[]> {
+    if (text.includes("oops")) throw "line 2: unknown field `oops`";
+    const plain = { values: [] as [number, string][], unit: null, fill: null, when: [] as [string, number[]][], array: false };
+    if (text.includes("Modbus")) {
+      return [
+        { ...plain, name: "slave", kind: "integer" },
+        { ...plain, name: "function", kind: "integer", values: [[3, "Read holding registers"], [6, "Write one register"]] },
+      ];
+    }
+    return [
+      { ...plain, name: "len", kind: "integer", fill: { kind: "length" } },
+      { ...plain, name: "cmd", kind: "integer", values: [[1, "Read temperature"], [0x81, "Temperature"]] },
+      { ...plain, name: "temp", kind: "decimal", unit: "°C", when: [["cmd", [0x81]]] },
+      { ...plain, name: "count", kind: "integer", fill: { kind: "countOf", of: "data" } },
+      { ...plain, name: "data", kind: "bytes" },
+    ];
+  }
+
+  async buildFrame(text: string, values: Record<string, string>, lang: string) {
+    this.builds.push([text, values, lang]);
+    const bad = Object.entries(values).find(([, v]) => v === "300");
+    if (bad) throw `field "${bad[0]}": 300 does not fit in 1 bytes`;
+    const temperature = values.cmd === "Temperature";
+    const fields = ["len", "cmd", ...(temperature ? ["temp"] : []), "data"].map((name, i) => ({
+      name,
+      offset: i,
+      len: 1,
+      value: i,
+      text: String(i),
+    }));
+    return {
+      bytes: [1, 3, 0, 0, 0, 2, 196, 11],
+      hex: "01 03 00 00 00 02 C4 0B",
+      frame: { timestampUs: 0, direction: "tx" as const, bytes: "01 03 00 00 00 02 C4 0B", name: "Built", summary: "ok", fields, status: "ok" as const },
+    };
   }
 
   async saveProtocol(name: string, text: string) {
@@ -2563,10 +2610,104 @@ describe("Frames window", () => {
     expect(screen.queryByRole("region", { name: "Protocol editor" })).toBeNull();
     expect(screen.getByLabelText("Protocol")).toHaveValue("user:board");
 
+    // A template replaces an unchanged description at once; its sample is built.
+    await user.click(screen.getByRole("button", { name: "Edit protocol…" }));
+    await user.selectOptions(await screen.findByLabelText("Start from a template"), "modbus-requests");
+    expect(screen.getByLabelText("Description (TOML)")).toHaveValue('name = "Modbus"\n');
+    await waitFor(() =>
+      expect(screen.getByLabelText("Sample bytes (hex, as received)")).toHaveValue("01 03 00 00 00 02 C4 0B"),
+    );
+    // A changed one is replaced only when asked.
+    fireEvent.change(screen.getByLabelText("Description (TOML)"), { target: { value: "mine" } });
+    await user.selectOptions(screen.getByLabelText("Start from a template"), "example");
+    const ask = within(screen.getByRole("alertdialog"));
+    expect(ask.getByText(/Unsaved changes are lost/)).toBeInTheDocument();
+    await user.click(ask.getByRole("button", { name: "Keep mine" }));
+    expect(screen.getByLabelText("Description (TOML)")).toHaveValue("mine");
+    await user.selectOptions(screen.getByLabelText("Start from a template"), "example");
+    await user.click(screen.getByRole("button", { name: "Replace" }));
+    expect(screen.getByLabelText("Description (TOML)")).toHaveValue('name = "Example"\n');
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Close" }));
+
     // A file of the user's opens as it is.
     await user.click(screen.getByRole("button", { name: "Edit protocol…" }));
     expect(await screen.findByLabelText("File name")).toHaveValue("board");
     expect(screen.getByLabelText("Sample bytes (hex, as received)")).toHaveValue("");
+  });
+
+  it("builds a frame from field values and sends or copies it", async () => {
+    const backend = new FakeBackend();
+    act(() => void backend.addSession("COM3", "plc"));
+    const copied: string[] = [];
+    const user = userEvent.setup();
+    render(
+      <FramesWindow
+        backend={backend}
+        lang="en"
+        storage={memoryStorage()}
+        copy={async (text) => void copied.push(text)}
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Build frame…" }));
+    const builder = within(await screen.findByRole("region", { name: "Build a frame" }));
+    // Modbus decoding starts with the Modbus requests template and its sample.
+    expect(builder.getByLabelText("Description")).toHaveValue("template:modbus-requests");
+    expect(await builder.findByLabelText("function")).toHaveValue("Read holding registers");
+    expect(await builder.findByText("01 03 00 00 00 02 C4 0B")).toBeInTheDocument();
+    expect(builder.getByText("ok")).toBeInTheDocument();
+
+    await user.click(builder.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(backend.written).toEqual([[1, [1, 3, 0, 0, 0, 2, 196, 11]]]));
+    expect(await builder.findByText("Sent 8 bytes to plc (COM3).")).toBeInTheDocument();
+    await user.click(builder.getByRole("button", { name: "Copy hex" }));
+    expect(copied).toEqual(["01 03 00 00 00 02 C4 0B"]);
+    expect(await builder.findByText("Copied.")).toBeInTheDocument();
+
+    // A value that does not fit is named and nothing can be sent.
+    await user.clear(builder.getByLabelText("slave"));
+    await user.type(builder.getByLabelText("slave"), "300");
+    expect(await builder.findByText('field "slave": 300 does not fit in 1 bytes')).toBeInTheDocument();
+    expect(builder.getByRole("button", { name: "Send" })).toBeDisabled();
+
+    // The example: auto fields say so, fields left out by `when` are marked.
+    await user.selectOptions(builder.getByLabelText("Description"), "template:example");
+    expect(await builder.findByPlaceholderText("worked out if empty")).toBeInTheDocument();
+    expect(builder.getByPlaceholderText("size of data if empty")).toBeInTheDocument();
+    expect(builder.getByText("°C")).toBeInTheDocument();
+    await waitFor(() => expect(backend.builds.at(-1)?.[1]).toEqual({ cmd: "Temperature", temp: "23.1" }));
+    await user.clear(builder.getByLabelText("cmd"));
+    await user.type(builder.getByLabelText("cmd"), "Read temperature");
+    expect(await builder.findByText(/not in this frame/)).toBeInTheDocument();
+
+    await user.click(builder.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("region", { name: "Build a frame" })).toBeNull();
+  });
+
+  it("builds from the user's own protocol and says when no port is open", async () => {
+    const backend = new FakeBackend();
+    backend.userProtocols = [{ id: "user:board", name: "Board", file: "/p/board.toml", error: null }];
+    const storage = memoryStorage();
+    storage.setItem(PROTOCOL_KEY, "user:board");
+    const user = userEvent.setup();
+    render(<FramesWindow backend={backend} lang="en" storage={storage} />);
+    await user.click(await screen.findByRole("button", { name: "Build frame…" }));
+    const builder = within(await screen.findByRole("region", { name: "Build a frame" }));
+    expect(builder.getByLabelText("Description")).toHaveValue("user:board");
+    expect(builder.getByText("Open a port in the main window to send.")).toBeInTheDocument();
+    await waitFor(() => expect(backend.builds.at(-1)?.[0]).toBe('name = "board"\n'));
+    expect(builder.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
+  it("names a description the builder cannot read", async () => {
+    const backend = new FakeBackend();
+    backend.userProtocols = [{ id: "user:oops", name: "Oops", file: "/p/oops.toml", error: null }];
+    const storage = memoryStorage();
+    storage.setItem(PROTOCOL_KEY, "user:oops");
+    const user = userEvent.setup();
+    render(<FramesWindow backend={backend} lang="en" storage={storage} />);
+    await user.click(await screen.findByRole("button", { name: "Build frame…" }));
+    expect(await screen.findByText("line 2: unknown field `oops`")).toBeInTheDocument();
   });
 
   it("plots numeric fields of the frames", async () => {

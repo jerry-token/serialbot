@@ -80,6 +80,11 @@ use serde::Deserialize;
 
 use crate::{Decoder, Direction, Field, Frame, Lang, Pending, Status, Value, checksum, unknown};
 
+mod encode;
+mod templates;
+pub use encode::{Fill, FormField, FormKind};
+pub use templates::{TEMPLATES, Template};
+
 /// A starting file for the protocols folder: the example above, with
 /// comments.
 pub const EXAMPLE: &str = r#"# A protocol SerialBot can decode. Copy this file, change it, and pick it

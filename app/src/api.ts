@@ -175,6 +175,41 @@ export interface ProtocolSource {
   text: string;
 }
 
+/** A description to start a protocol from. */
+export interface ProtocolTemplate {
+  id: string;
+  /** What it is, in the asked language. */
+  name: string;
+  /** The TOML description. */
+  text: string;
+  /** Field values that build a sample frame: [name, value]. */
+  sample: [string, string][];
+}
+
+/** One input of the form for building a frame. */
+export interface FormField {
+  name: string;
+  kind: "integer" | "decimal" | "bytes" | "text";
+  /** Named values to pick from: [raw value, name]. */
+  values: [number, string][];
+  unit: string | null;
+  /** Filled in when left empty: the length, or the size of a later field. */
+  fill: { kind: "length" } | { kind: "countOf"; of: string } | null;
+  /** Only used when these earlier fields hold one of these values. */
+  when: [string, number[]][];
+  /** Several numbers. */
+  array: boolean;
+}
+
+/** A frame built from field values. */
+export interface BuiltFrame {
+  bytes: number[];
+  /** The same as spaced hex. */
+  hex: string;
+  /** How the description decodes it again. */
+  frame: Omit<DecodedFrame, "seq"> | null;
+}
+
 /** Frames from one read. */
 export interface FramesChunk {
   frames: DecodedFrame[];
@@ -350,6 +385,12 @@ export interface Backend {
   previewProtocol(text: string, hex: string, lang: "en" | "zh"): Promise<Omit<DecodedFrame, "seq">[]>;
   /** Saves a description as `<name>.toml` in the protocols folder; its id. */
   saveProtocol(name: string, text: string): Promise<string>;
+  /** Descriptions to start a protocol from, named in `lang`. */
+  protocolTemplates(lang: "en" | "zh"): Promise<ProtocolTemplate[]>;
+  /** The inputs for building frames of a description, or its mistake. */
+  frameForm(text: string): Promise<FormField[]>;
+  /** A frame built from field values, or the first value that does not fit. */
+  buildFrame(text: string, values: Record<string, string>, lang: "en" | "zh"): Promise<BuiltFrame>;
   /** Opens the folder of protocol files (made, with an example, if new); its path. */
   openProtocolsDir(): Promise<string>;
   /** Opens (or focuses) the frames window. */
@@ -491,6 +532,9 @@ export const tauriBackend: Backend = {
   protocolSource: (id) => invoke("protocol_source", { id }),
   previewProtocol: (text, hex, lang) => invoke("preview_protocol", { text, hex, lang }),
   saveProtocol: (name, text) => invoke("save_protocol", { name, text }),
+  protocolTemplates: (lang) => invoke("protocol_templates", { lang }),
+  frameForm: (text) => invoke("frame_form", { text }),
+  buildFrame: (text, values, lang) => invoke("build_frame", { text, values, lang }),
   readFrames: (id, protocol, lang, after, max) =>
     invoke("read_frames", { id, protocol, lang, after, max }),
   openFramesWindow: async (title) => {

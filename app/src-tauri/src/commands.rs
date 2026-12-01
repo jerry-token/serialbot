@@ -323,6 +323,32 @@ pub struct AppState {
     protocols_dir: std::sync::Mutex<Option<std::path::PathBuf>>,
 }
 
+/// A description to start a protocol from.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateDto {
+    /// Short id, also a good file name.
+    pub id: String,
+    /// What it is, in the asked language.
+    pub name: String,
+    /// The description.
+    pub text: String,
+    /// Field values that build a sample frame.
+    pub sample: Vec<(String, String)>,
+}
+
+/// A frame built from field values.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuiltFrame {
+    /// Its bytes.
+    pub bytes: Vec<u8>,
+    /// The same as hex (`AA 55 …`).
+    pub hex: String,
+    /// How the description decodes it again (a check that it is right).
+    pub frame: Option<serialbot_decode::Frame>,
+}
+
 /// A protocol's description to edit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -844,6 +870,63 @@ impl AppState {
             decoder.as_mut(),
             [(serialbot_decode::Direction::Rx, 0, bytes.as_slice())],
         ))
+    }
+
+    /// Descriptions to start a protocol from, named in `lang`, each with
+    /// field values that build a sample frame.
+    pub fn protocol_templates(&self, lang: &str) -> Vec<TemplateDto> {
+        serialbot_decode::custom::TEMPLATES
+            .iter()
+            .map(|t| TemplateDto {
+                id: t.id.to_owned(),
+                name: if lang == "zh" { t.name_zh } else { t.name_en }.to_owned(),
+                text: t.text.to_owned(),
+                sample: t
+                    .sample
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                    .collect(),
+            })
+            .collect()
+    }
+
+    /// The inputs for building frames of the description `text`, or its
+    /// mistake (with its line).
+    pub fn frame_form(
+        &self,
+        text: &str,
+    ) -> Result<Vec<serialbot_decode::custom::FormField>, String> {
+        Ok(serialbot_decode::custom::parse(text)?.form())
+    }
+
+    /// A frame of the description `text` built from `values` (field name to
+    /// text; see `Custom::encode`), with how it decodes, named in `lang`;
+    /// or the description's mistake or the first value that does not fit.
+    pub fn build_frame(
+        &self,
+        text: &str,
+        values: &std::collections::BTreeMap<String, String>,
+        lang: &str,
+    ) -> Result<BuiltFrame, String> {
+        let custom = serialbot_decode::custom::parse(text)?;
+        let lang = if lang == "zh" {
+            serialbot_decode::Lang::Zh
+        } else {
+            serialbot_decode::Lang::En
+        };
+        let bytes = custom.encode(values, lang)?;
+        let mut decoder = custom.decoder(lang);
+        let frame = serialbot_decode::decode_all(
+            decoder.as_mut(),
+            [(serialbot_decode::Direction::Tx, 0, bytes.as_slice())],
+        )
+        .into_iter()
+        .next();
+        Ok(BuiltFrame {
+            hex: serialbot_decode::hex(&bytes),
+            bytes,
+            frame,
+        })
     }
 
     /// Saves `text` as `<name>.toml` in the protocols folder (made if
@@ -1408,6 +1491,33 @@ mod tests {
         );
         app.close(1).unwrap();
         assert!(app.read_frames(1, "slcan", "en", 0, 10).is_err());
+        app.shutdown();
+    }
+
+    #[test]
+    fn frames_are_built_from_templates() {
+        let (app, _devices) = state();
+        let templates = app.protocol_templates("zh");
+        assert!(templates.len() >= 5);
+        assert!(templates[1].name.contains("Modbus RTU 请求"));
+        let modbus = &templates[1];
+        let form = app.frame_form(&modbus.text).unwrap();
+        assert_eq!(form[0].name, "slave");
+        let values = modbus.sample.iter().cloned().collect();
+        let built = app.build_frame(&modbus.text, &values, "en").unwrap();
+        assert_eq!(built.hex, "01 03 00 00 00 02 C4 0B");
+        assert_eq!(built.bytes.len(), 8);
+        let frame = built.frame.unwrap();
+        assert_eq!(frame.status, serialbot_decode::Status::Ok);
+        assert_eq!(frame.direction, serialbot_decode::Direction::Tx);
+        let mut wrong = std::collections::BTreeMap::new();
+        wrong.insert("slave".to_owned(), "300".to_owned());
+        assert!(
+            app.build_frame(&modbus.text, &wrong, "zh")
+                .unwrap_err()
+                .starts_with("字段")
+        );
+        assert!(app.frame_form("name = 1").unwrap_err().contains("line 1"));
         app.shutdown();
     }
 

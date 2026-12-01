@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Jerry. SerialBot: https://github.com/jerry-token/serialbot
 import { useEffect, useState } from "react";
-import { type Backend, type DecodedFrame, errorMessage, type ProtocolSource } from "../api";
+import {
+  type Backend,
+  type DecodedFrame,
+  errorMessage,
+  type ProtocolSource,
+  type ProtocolTemplate,
+} from "../api";
 import type { Strings } from "../i18n";
 
 /** How long typing pauses before the preview is decoded again. */
@@ -42,6 +48,37 @@ export function ProtocolEditor({ t, backend, lang, source, onSaved, onClose }: P
   const [frames, setFrames] = useState<Omit<DecodedFrame, "seq">[]>([]);
   const [mistake, setMistake] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<ProtocolTemplate[]>([]);
+  // A template waiting for "Replace" (the description was changed).
+  const [pending, setPending] = useState<ProtocolTemplate | null>(null);
+
+  useEffect(() => {
+    let gone = false;
+    backend.protocolTemplates(lang).then(
+      (list) => !gone && setTemplates(list),
+      () => undefined,
+    );
+    return () => {
+      gone = true;
+    };
+  }, [backend, lang]);
+
+  // A template replaces the description; its sample values give the bytes.
+  const applyTemplate = (template: ProtocolTemplate) => {
+    setPending(null);
+    setText(template.text);
+    setHex("");
+    backend.buildFrame(template.text, Object.fromEntries(template.sample), lang).then(
+      (built) => setHex(built.hex),
+      () => undefined,
+    );
+  };
+  const pickTemplate = (id: string) => {
+    const template = templates.find((x) => x.id === id);
+    if (!template) return;
+    if (text === source.text) applyTemplate(template);
+    else setPending(template);
+  };
 
   useEffect(() => {
     let gone = false;
@@ -91,15 +128,41 @@ export function ProtocolEditor({ t, backend, lang, source, onSaved, onClose }: P
         <button type="button" className="primary" disabled={name.trim() === ""} onClick={save}>
           {t.protocolSave}
         </button>
-        <button type="button" onClick={onClose}>
+        <button type="button" className="close" onClick={onClose}>
           {t.protocolClose}
         </button>
+        {templates.length > 0 && (
+          <select
+            aria-label={t.protocolTemplate}
+            title={t.protocolTemplateHint}
+            value=""
+            onChange={(e) => pickTemplate(e.target.value)}
+          >
+            <option value="">{t.protocolTemplate}</option>
+            {templates.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+        )}
         {note && (
           <span className="muted" role="status">
             {note}
           </span>
         )}
       </div>
+      {pending && (
+        <div className="frames-bar" role="alertdialog" aria-label={t.protocolTemplate}>
+          <span>{t.protocolTemplateReplace}</span>
+          <button type="button" className="primary" onClick={() => applyTemplate(pending)}>
+            {t.protocolTemplateUse}
+          </button>
+          <button type="button" onClick={() => setPending(null)}>
+            {t.protocolTemplateKeep}
+          </button>
+        </div>
+      )}
       <div className="protocol-editor-body">
         <label className="protocol-text">
           <span className="muted">{t.protocolText}</span>

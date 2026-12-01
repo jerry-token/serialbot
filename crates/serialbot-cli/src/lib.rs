@@ -117,6 +117,7 @@ where
         ctx.lang,
         cli.color.enabled(ctx.out_is_terminal, ctx.no_color),
     );
+    let protocols = ctx.config_dir.as_deref().map(|d| d.join("protocols"));
     let result = match &cli.command {
         Command::Ports(a) => commands::ports::run(a, &*ctx.list_ports, &mut out),
         Command::Completions(a) => {
@@ -130,7 +131,7 @@ where
             out.bytes(&script);
             Ok(())
         }
-        Command::Send(a) => commands::send::run(a, &ctx.manager, &mut out),
+        Command::Send(a) => commands::send::run(a, &ctx.manager, protocols.as_deref(), &mut out),
         Command::Signal(a) => commands::signal::run(a, &ctx.manager, &mut out),
         Command::Mcp(m) => {
             let env = McpEnv {
@@ -172,10 +173,7 @@ where
             &ctx.manager,
             &ctx.interrupted,
             ctx.utc_offset_min,
-            ctx.config_dir
-                .as_deref()
-                .map(|d| d.join("protocols"))
-                .as_deref(),
+            protocols.as_deref(),
             &mut out,
         ),
     };
