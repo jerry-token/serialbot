@@ -10,6 +10,8 @@
 //! - `cargo xtask commit-msg <file>` checks one commit message (the
 //!   `commit-msg` hook).
 //! - `cargo xtask hooks` installs both git hooks.
+//! - `cargo xtask trim` keeps `target/` under `SERIALBOT_TARGET_CAP_GB`
+//!   (default 20; `off` turns it off); `check` does it at the end too.
 //!
 //! `--base <ref>` (default `origin/main`) is what the branch is compared
 //! with; `--title <text>` also checks a PR title (it becomes the squashed
@@ -21,6 +23,7 @@
 )]
 
 mod policy;
+mod trim;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -119,13 +122,41 @@ fn main() -> ExitCode {
             None => usage(),
         },
         Some("hooks") => install_hooks(&root),
+        Some("trim") => {
+            trim_target(&root);
+            ExitCode::SUCCESS
+        }
         _ => usage(),
+    }
+}
+
+/// Keeps the build folder under its cap (see `trim.rs`); says what it did.
+fn trim_target(root: &Path) {
+    let Some(cap) = trim::cap_from_env(std::env::var("SERIALBOT_TARGET_CAP_GB").ok().as_deref())
+    else {
+        return;
+    };
+    let target =
+        std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), PathBuf::from);
+    if !target.is_dir() {
+        return;
+    }
+    match trim::trim(&target, cap) {
+        Ok(report) if !report.removed.is_empty() => println!(
+            "\ntarget/ was {}, over the {} cap: removed {} ({} now). SERIALBOT_TARGET_CAP_GB sets the cap.",
+            trim::gigabytes(report.before),
+            trim::gigabytes(cap),
+            report.removed.join(", "),
+            trim::gigabytes(report.after),
+        ),
+        Ok(_) => {}
+        Err(e) => println!("\ncould not measure {}: {e}", target.display()),
     }
 }
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: cargo xtask check [--fast] [--base REF] [--title TEXT]\n       cargo xtask policy [--base REF] [--title TEXT]\n       cargo xtask commit-msg FILE\n       cargo xtask hooks"
+        "usage: cargo xtask check [--fast] [--base REF] [--title TEXT]\n       cargo xtask policy [--base REF] [--title TEXT]\n       cargo xtask commit-msg FILE\n       cargo xtask hooks\n       cargo xtask trim"
     );
     ExitCode::from(2)
 }
@@ -175,6 +206,9 @@ fn run_checks(root: &Path, options: &Options) -> ExitCode {
                 }
             }
         }
+    }
+    if !options.only_policy {
+        trim_target(root);
     }
     if failed {
         println!("\nSome checks failed. CLAUDE.md explains each one.");

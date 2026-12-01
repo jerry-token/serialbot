@@ -151,7 +151,9 @@ Not automated, still required, in English and Chinese alike:
     `npx playwright install chromium` once
   - Frontend gate: `npm run typecheck`, `npm run coverage` (≥ 85% lines), `npm run build`,
     `npm run e2e`
-- `xtask` — `cargo xtask check|policy|commit-msg|hooks`: the quality gates above
+- `xtask` — `cargo xtask check|policy|commit-msg|hooks|trim`: the quality gates above;
+  `trim` (also run at the end of `check`) keeps `target/` under `SERIALBOT_TARGET_CAP_GB`
+  (default 20; `off` turns it off), keeping the newest build of each program and test
 - `.github/workflows/ci.yml` — fmt, clippy, tests, MSRV, docs, coverage gate,
   license/advisory checks. PRs run on Linux x64; the Windows/macOS/Linux x64
   and arm64 matrix runs on `main`, weekly and on demand (Actions minutes for
