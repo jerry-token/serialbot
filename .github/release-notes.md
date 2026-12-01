@@ -39,6 +39,8 @@ Windows 可能提示「未知发布者」，点「更多信息」→「仍要运
 
 ### New in this release / 本版新增
 
+- **beta.8: a bolder icon / 图标更醒目**: the same square wave and two lights, drawn thicker to fill the icon. In the Microsoft Store version the taskbar and Start icon is now full size, no longer shrunk on a coloured plate.
+  还是原来的方波加两个指示灯，线条加粗、铺满整个图标。微软商店版在任务栏和开始菜单里的图标恢复为正常大小，不再缩小显示在一块彩色底板上。
 - **Fixed in beta.7 / beta.7 修复**:
   - In the frames window, a reply held back for more bytes (for example one with a bad CRC) could appear after the next request; frames now always appear in time order, in the app, in `monitor --decode` and for AI. The frames window also opens on the session you are looking at, not the first one.
     帧解析窗口里，等待后续字节的应答（比如 CRC 错误的那一帧）可能排在下一条请求之后；现在 App、`monitor --decode` 和 AI 读到的帧都严格按时间排序。帧解析窗口也会打开当前查看的会话，而不是第一个会话。
