@@ -89,6 +89,9 @@ Not automated, still required, in English and Chinese alike:
   - `src/slcan.rs` — SLCAN (Lawicel ASCII CAN adapters): CAN frames, commands, replies
   - `src/custom.rs` — the user's own protocols, described in TOML (`docs/protocols.md`):
     parsing with line numbers, the protocols folder, decoding
+    - `src/custom/encode.rs` — building frames from field values: the form, length and checksum
+      worked out; `src/custom/templates.rs` — ready-made descriptions with sample values
+  - `tests/build.rs` — every frame built is decoded again (property tests round-trip values)
   - `src/checksum.rs` — the send box's checksums (CRC-8/16/32, XOR, SUM8, LRC)
   - `tests/order.rs` — properties every decoder keeps (property tests): frames in time order
     across both directions (`InOrder`), every byte out once
