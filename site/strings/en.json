@@ -50,7 +50,7 @@
   "Receive": "Text or HEX with millisecond timestamps, ANSI colors, GBK and other encodings, frames split by gaps, search and filter, keyword highlight, line numbers and bookmarks.",
   "Terminal mode": "A full terminal emulator on any session: log in to a Linux board, run <code>top</code> or <code>vi</code>.",
   "Plot": "Numbers in received lines, such as <code>temp=23.6 hum=41</code> or <code>1.2, 3.4</code>, drawn as live curves. VOFA+ FireWater and JustFloat work too.",
-  "Decode": "The frames window decodes Modbus RTU, SLCAN (CAN adapters) or your own protocol, one message per row with its fields, and plots number fields. Your own protocols are written in TOML, with a live preview.",
+  "Decode": "The frames window decodes Modbus RTU, SLCAN (CAN adapters) or your own protocol, one message per row with its fields, and plots number fields. Your own protocols are written in TOML, with a live preview. The frame builder fills in the length and checksum, so you only type the field values.",
   "Test": "Test sequences run a script of send, expect, wait and DTR / RTS steps N times or until stopped, and count the passed and failed runs.",
   "Send": "Multi-line text or HEX, checksums (CRC-8/16/32, XOR, SUM, LRC), timed send, command lists (also in a window of their own), files in chunks or with XMODEM / YMODEM.",
   "Signals": "DTR and RTS switches, line lamps, BREAK, timed sequences such as a reset pulse.",

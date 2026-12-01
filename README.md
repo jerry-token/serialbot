@@ -77,10 +77,11 @@ You stay in charge. Every change to a port needs your approval, and every line t
 - 🧮 Checksums appended to HEX data: CRC-8, CRC-16 (Modbus, CCITT), CRC-32, XOR, SUM8, LRC.
 - ⏲️ Timed send, 📋 saved command lists (click to send, or run a group in order; ⧉ opens them in their own window with its own target port), and 📄 file send: in chunks, or with XMODEM (128 / 1K) and YMODEM to an MCU bootloader (`/send-file --ymodem fw.bin` in the terminal, `serialbot-cli send <port> --file fw.bin --protocol ymodem`).
 - 🧩 **Frames window** (the ▤ button above the log): what a port sent and received, decoded as **Modbus RTU** or **SLCAN** (CAN adapters), one message per row: function, slave, registers by address, CAN ID and data, with the CRC checked. A row opens its fields and the bytes each one takes; any number field can be plotted as a curve. Choosing a protocol later still decodes what came before. **Your own protocols** are a small TOML file (header, length, checksum, fields with names, units and scaling), written in the built-in editor with a live preview of pasted bytes: see [docs/protocols.md](docs/protocols.md).
+- 🛠️ **Build frames** (*Build frame…* in the frames window): pick your protocol or a template (Modbus requests and four others), fill in the fields, and SerialBot works out the length, counts and checksum, shows how the frame decodes and sends it. `serialbot-cli send <port> --frame <protocol> --field name=value` does the same in the terminal.
 - 🧪 **Test sequences** (🔁 above the log): a script of `send`, `expect` (a regex the reply must match in time), `wait`, `dtr` / `rts` and `mark` steps, run N times or until stopped, for soak tests and production checks. It counts passed and failed runs, shows run times and the failed steps, and copies a plain-text report; a command group can be turned into a script with one click. The same scripts run in the terminal: `serialbot-cli run <port> test.txt --runs 100`.
 
 **AI agents, under your control**
-- 🤖 A built-in MCP server lets Claude Code, Claude Desktop and other agents list and open ports, send data, wait for replies and drive DTR / RTS, on the same sessions you see in the window. Agents can read traffic already decoded (`io.read` with `decode`: Modbus RTU, SLCAN or your own protocol files), so they see fields and checksums instead of counting bytes.
+- 🤖 A built-in MCP server lets Claude Code, Claude Desktop and other agents list and open ports, send data, wait for replies and drive DTR / RTS, on the same sessions you see in the window. Agents can read traffic already decoded (`io.read` with `decode`: Modbus RTU, SLCAN or your own protocol files), so they see fields and checksums instead of counting bytes. They can also build a frame from field values (`io.write` with `frame`) instead of working out a CRC.
 - ✅ Before an agent sends data, toggles a line or opens, closes or reconfigures a port, SerialBot asks you: **allow once**, **allow for the session**, or **deny** (unanswered requests are refused after 60 s).
 - 🟣 Everything an agent did is tagged **AI** in the log; **AI access** in the status bar keeps a session away from agents.
 - 🔒 The server is off until you turn it on, listens on `127.0.0.1` by default and always needs a token. It can also serve the local network (`0.0.0.0`) when you choose to.
@@ -242,6 +243,7 @@ serialbot-cli ports                                   # list ports (--json too)
 serialbot-cli send /dev/ttyUSB0 AT --expect OK       # send, wait for the reply; exit code 1 on timeout
 serialbot-cli monitor /dev/ttyUSB0 --until 'boot ok'  # receive only (text, --hex or --json lines)
 serialbot-cli monitor /dev/ttyUSB0 --decode modbus-rtu # one line per message (slcan, or your .toml)
+serialbot-cli send /dev/ttyUSB0 --frame template:modbus-requests --field slave=1 --field function=3 --field register=0 --field 'count or value=2'  # build a frame, CRC worked out
 serialbot-cli signal /dev/ttyUSB0 dtr=0 100ms dtr=1   # DTR/RTS steps, BREAK
 serialbot-cli run /dev/ttyUSB0 boot.txt               # a script: send, expect, wait, dtr, rts, mark …
 serialbot-cli run /dev/ttyUSB0 boot.txt --runs 100  # 100 runs, then the tally (--keep-going)
@@ -283,6 +285,7 @@ serialbot-cli mcp serve                               # MCP server without the a
 - [x] Waveform plots of received numbers
 - [x] Test sequences: send / expect scripts run N times, with a report
 - [x] Frame decoding: Modbus RTU, SLCAN and your own protocols in TOML
+- [x] Frame building from field values, in the app, the terminal and for AI
 - [ ] Built-in AI assistant "Bo"
 - [ ] JS scripts
 - [ ] BLE
