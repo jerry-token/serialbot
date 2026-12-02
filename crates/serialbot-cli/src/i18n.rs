@@ -249,6 +249,18 @@ pub struct Term {
     pub script_busy: &'static str,
     /// A key or command only the full-screen `tui` has.
     pub tui_only: &'static str,
+    /// `/frame` alone; followed by the descriptions.
+    pub frame_from: &'static str,
+    /// `/frame <protocol>`; followed by its fields.
+    pub frame_fields: &'static str,
+    /// A field worked out when left out.
+    pub frame_auto: &'static str,
+    /// A count field; `{}` is the field it counts.
+    pub frame_count_of: &'static str,
+    /// A word of `/frame` that is not `name=value`.
+    pub frame_expected: &'static str,
+    /// A frame was sent; followed by its bytes.
+    pub frame_sent: &'static str,
 }
 
 impl Strings {
@@ -265,7 +277,7 @@ static EN_TERM: Term = Term {
         "S send a file · G run a script · P baud rate · A add LF to CR · W wrap · T display · J shell",
         "Ctrl+A Ctrl+A sends Ctrl+A · Ctrl+A / opens commands (also leaves raw mode)",
         "Input box: Enter sends · Shift+Enter new line · ↑↓ history · Ctrl+R search · Ctrl+C clears (or sends ETX)",
-        "Commands: /baud /hex /time /echo /log /send-file /run /stop /dtr /rts /break /reset /raw /clear /quit · // sends a /",
+        "Commands: /baud /hex /time /echo /log /send-file /frame /run /stop /dtr /rts /break /reset /raw /clear /quit · // sends a /",
     ],
     help_hint: "Ctrl+A Z help",
     unsupported: "is a modem key minicom has; SerialBot does not offer it",
@@ -296,6 +308,12 @@ static EN_TERM: Term = Term {
     script_stopped: "script stopped",
     script_busy: "a script is already running; /stop ends it",
     tui_only: "works in serialbot-cli tui (the full-screen terminal)",
+    frame_from: "frames can be built from",
+    frame_fields: "has these fields (give them as name=value)",
+    frame_auto: "worked out if left out",
+    frame_count_of: "count of {}",
+    frame_expected: "write field values as name=value; quote values with spaces",
+    frame_sent: "frame sent",
 };
 
 static ZH_TERM: Term = Term {
@@ -305,7 +323,7 @@ static ZH_TERM: Term = Term {
         "S 发送文件 · G 运行脚本 · P 波特率 · A 回车补换行 · W 自动换行 · T 显示设置 · J 临时进入 shell",
         "Ctrl+A Ctrl+A 发送 Ctrl+A 本身 · Ctrl+A / 打开命令（也用于退出原始模式）",
         "输入框：Enter 发送 · Shift+Enter 换行 · ↑↓ 历史 · Ctrl+R 搜索 · Ctrl+C 清空（空时发送 ETX）",
-        "命令：/baud /hex /time /echo /log /send-file /run /stop /dtr /rts /break /reset /raw /clear /quit · // 发送 /",
+        "命令：/baud /hex /time /echo /log /send-file /frame /run /stop /dtr /rts /break /reset /raw /clear /quit · // 发送 /",
     ],
     help_hint: "Ctrl+A Z 帮助",
     unsupported: "是 minicom 的调制解调器按键，SerialBot 不提供",
@@ -336,6 +354,12 @@ static ZH_TERM: Term = Term {
     script_stopped: "脚本已停止",
     script_busy: "已有脚本在运行；/stop 可停止它",
     tui_only: "在 serialbot-cli tui（全屏界面）里可用",
+    frame_from: "可以用来组帧的协议",
+    frame_fields: "有这些字段（写成 名称=值）",
+    frame_auto: "不填时自动算出",
+    frame_count_of: "{} 的个数",
+    frame_expected: "字段值要写成 名称=值；值里有空格时加引号",
+    frame_sent: "已发送帧",
 };
 
 static EN_TUI: TuiTexts = TuiTexts {

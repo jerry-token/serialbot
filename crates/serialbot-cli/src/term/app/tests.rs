@@ -36,6 +36,7 @@ fn settings() -> Settings {
         lang: Lang::En,
         color: false,
         utc_offset_min: 0,
+        protocols: None,
     }
 }
 

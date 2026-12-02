@@ -56,6 +56,8 @@ pub struct Io {
     pub color: bool,
     /// Language.
     pub lang: Lang,
+    /// The protocols folder `/frame` looks in.
+    pub protocols: Option<std::path::PathBuf>,
 }
 
 impl std::fmt::Debug for Io {
@@ -98,6 +100,7 @@ pub fn run(
             lang: io.lang,
             color: io.color,
             utc_offset_min: io.utc_offset_min,
+            protocols: io.protocols.clone(),
         };
         interactive(&session, manager, settings, args, &io)
             .map_err(|e| Failure::new(Exit::Disconnected, e.to_string()))
@@ -437,6 +440,7 @@ mod tests {
                     utc_offset_min: 0,
                     color: false,
                     lang: crate::i18n::Lang::En,
+                    protocols: None,
                 }
             )
             .contains("Io")
