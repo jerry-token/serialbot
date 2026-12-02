@@ -103,6 +103,10 @@ SerialBot 补上的就是这一环，让 Agent 直接面对设备：
 | **🧪 测试序列** | **📈 波形图** |
 | <img src="docs/images/sequence-dark.png" alt="测试序列面板：send / expect 脚本运行 200 次，第 59 次进行中，通过 58 次、失败 0 次，以及耗时"> | <img src="docs/images/plot-dark.png" alt="日志中的温度、湿度实时画成曲线，每条曲线独立缩放，下方显示光标处的数值"> |
 
+**🛠️ 组帧**：填好自定义协议或模板的各个字段，SerialBot 会算出长度和 CRC；设备的回复随即显示在下方。
+
+<img src="docs/images/frame-builder-dark.png" alt="组帧：按从站、功能码、寄存器和数量组出一条 Modbus 读请求，显示它的字节和字段，下方每行一条请求或应答">
+
 **🪟 多个串口并排查看**：双击标签，把该串口放到独立窗口里。
 
 <img src="docs/images/windows.png" alt="主窗口显示 GPS 端口，esp32 在独立窗口中，带日志、工具栏和发送框">

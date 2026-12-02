@@ -116,6 +116,8 @@
  "tokens_rows": "<tr><td>know when the board printed <code>boot ok</code></td><td>28,143 bytes (~7,000 tokens), 3 calls</td><td><code>io.wait_for</code>: <strong>52 bytes</strong>, 1 call</td></tr><tr><td>find the 3 error lines in that log</td><td>28,143 bytes</td><td><code>log.query</code> with a pattern: <strong>787 bytes</strong></td></tr><tr><td>send <code>version</code> and get the firmware version</td><td>write, then read until it arrives</td><td><code>io.send_and_expect</code>: <strong>53 bytes</strong>, 1 call</td></tr>",
  "tokens_note": "Decoded frames are the exception: field names take more room than hex (20 Modbus polls: 4 KB as hex, 23 KB decoded). They cost more tokens, but the model no longer has to count bytes and compute CRCs, which is where it goes wrong most.",
  "shot_frames": "The frames window: Modbus RTU requests and replies one per row, a bad CRC flagged, two registers plotted.",
+ "shot_builder": "Building frames: fill in the fields, and the CRC is worked out; replies show up below as they arrive.",
+ "shot_protocol": "Your own protocol: a TOML description, with pasted bytes decoded as you type.",
  "shot_sequence": "A test sequence: a send / expect script run 200 times, with the tally and run times.",
  "shot_cli_tui": "serialbot-cli tui: two ports side by side, one with its waveform.",
  "shot_cli_ai": "serialbot-cli tui --mcp: what an agent did, and the change it asks to make.",

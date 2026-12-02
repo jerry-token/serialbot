@@ -103,6 +103,10 @@ You stay in charge. Every change to a port needs your approval, and every line t
 | **🧪 Test sequence** | **📈 Plot** |
 | <img src="docs/images/sequence-dark.png" alt="Test sequence panel: a send / expect script running 200 times, run 59 of 200, 58 passed, none failed, with run times"> | <img src="docs/images/plot-dark.png" alt="Temperature and humidity from the log drawn as live curves, each on its own scale, with the values under the cursor"> |
 
+**🛠️ Build frames**: fill in the fields of your protocol or a template, and SerialBot works out the length and CRC; the device's replies show up below as they arrive.
+
+<img src="docs/images/frame-builder-dark.png" alt="Frame builder: a Modbus read request built from slave, function, register and count, its bytes and fields, and below it the requests and replies, one per row">
+
 **🪟 Several ports side by side**: double-click a tab to move that port into a window of its own.
 
 <img src="docs/images/windows.png" alt="The main window showing a GPS port, and esp32 in a window of its own with its log, toolbar and send box">

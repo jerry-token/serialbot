@@ -1788,3 +1788,15 @@ mark.kw {
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+
+/* The builder sits above the frames, so replies show as they come. */
+.frames-window > .frame-builder {
+  flex: 0 1 auto;
+  max-height: 60%;
+  overflow: auto;
+  border-bottom: 1px solid var(--border);
+}
+
+.frames-window > .frame-builder .protocol-editor-body {
+  flex: 0 0 auto;
+}

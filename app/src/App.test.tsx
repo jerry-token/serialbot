@@ -148,7 +148,8 @@ class FakeBackend implements Backend {
     if (this.failWrite) throw "session is Disconnected";
     this.written.push([id, Array.from(data)]);
     this.append(id, "tx", Array.from(data));
-    return data.length;
+    // Like the backend: the logged entry's number, not the byte count.
+    return 41;
   }
 
   async readLog(id: number, cursor: number, maxBytes: number): Promise<LogChunk> {
@@ -2681,6 +2682,14 @@ describe("Frames window", () => {
     expect(await builder.findByText(/not in this frame/)).toBeInTheDocument();
 
     await user.click(builder.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("region", { name: "Build a frame" })).toBeNull();
+    // The frames stay in view below it; the chip opens and closes it.
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    const chip = screen.getByRole("button", { name: "Build frame…" });
+    await user.click(chip);
+    expect(chip).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    await user.click(chip);
     expect(screen.queryByRole("region", { name: "Build a frame" })).toBeNull();
   });
 
