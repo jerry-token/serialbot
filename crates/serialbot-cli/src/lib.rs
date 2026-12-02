@@ -117,7 +117,10 @@ where
         ctx.lang,
         cli.color.enabled(ctx.out_is_terminal, ctx.no_color),
     );
-    let protocols = ctx.config_dir.as_deref().map(|d| d.join("protocols"));
+    let protocols = ctx
+        .config_dir
+        .as_deref()
+        .map(serialbot_decode::custom::folder);
     let result = match &cli.command {
         Command::Ports(a) => commands::ports::run(a, &*ctx.list_ports, &mut out),
         Command::Completions(a) => {

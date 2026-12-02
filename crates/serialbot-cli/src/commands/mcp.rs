@@ -230,7 +230,10 @@ pub fn serve(args: &ServeArgs, env: Serve, out: &mut Output<'_>) -> Result<(), F
         listen,
         port: args.port,
         token,
-        protocols_dir: env.config_dir.as_ref().map(|d| d.join("protocols")),
+        protocols_dir: env
+            .config_dir
+            .as_deref()
+            .map(serialbot_decode::custom::folder),
     })?;
     let (server, token) = (&running.server, &running.token);
     out.line(&format!("{}: {}", m.serving, server.url()));
@@ -477,7 +480,7 @@ pub fn targets(config_dir: Option<&Path>) -> Vec<(Vec<String>, String)> {
     {
         targets.push((urls(mcp_port.unwrap_or(DEFAULT_PORT)), token));
     }
-    if let Some((port, token)) = config::app_mcp(dir) {
+    if let Some((port, token)) = config::app_mcp_in(&config::app_dirs(dir)) {
         targets.push((urls(port), token));
     }
     targets

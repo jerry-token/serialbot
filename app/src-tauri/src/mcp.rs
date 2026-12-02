@@ -240,13 +240,13 @@ impl McpController {
         let guard: Arc<dyn serialbot_mcp::guard::Guard> = Arc::clone(&self.approvals) as _;
         let mut tools = SerialTools::new(Arc::clone(&self.manager), Arc::clone(&self.list_ports))
             .with_guard(guard);
-        // Protocol files sit next to mcp.json, in `protocols`.
+        // The protocols folder goes with the settings folder mcp.json is in.
         if let Some(dir) = self
             .settings_path
             .as_deref()
             .and_then(std::path::Path::parent)
         {
-            tools = tools.with_protocols_dir(dir.join("protocols"));
+            tools = tools.with_protocols_dir(serialbot_decode::custom::folder(dir));
         }
         let settings = &inner.settings;
         match RunningServer::start(

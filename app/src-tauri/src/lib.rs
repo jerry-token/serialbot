@@ -526,7 +526,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let manager = Arc::clone(state.manager());
     let lister = Arc::clone(state.port_lister());
     let config = app.path().app_config_dir()?;
-    state.set_protocols_dir(config.join("protocols"));
+    state.set_protocols_dir(serialbot_decode::custom::folder(&config));
     let path = config.join("mcp.json");
     let (settings, note) = match settings::load(&path) {
         Ok(loaded) => loaded,
