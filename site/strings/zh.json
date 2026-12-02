@@ -116,6 +116,8 @@
  "tokens_rows": "<tr><td>知道板子何时打印了 <code>boot ok</code></td><td>28,143 字节（约 7,000 token），3 次调用</td><td><code>io.wait_for</code>：<strong>52 字节</strong>，1 次调用</td></tr><tr><td>找出这段日志里的 3 行错误</td><td>28,143 字节</td><td><code>log.query</code> 加匹配条件：<strong>787 字节</strong></td></tr><tr><td>发送 <code>version</code> 拿到固件版本</td><td>先写入，再反复读到回复为止</td><td><code>io.send_and_expect</code>：<strong>53 字节</strong>，1 次调用</td></tr>",
  "tokens_note": "解析后的帧是例外：字段名比十六进制占地方（20 次 Modbus 轮询：十六进制 4 KB，解析后 23 KB）。这样会多花一些 token，但大模型不必自己数字节、算 CRC，而这正是它最容易出错的地方。",
  "shot_frames": "帧解析窗口：Modbus RTU 请求和应答每条一行，CRC 错误有标记，两个寄存器画成曲线。",
+ "shot_builder": "组帧：填好各个字段，CRC 自动算出；设备的回复随即显示在下方。",
+ "shot_protocol": "自定义协议：用 TOML 描述协议，粘贴字节即时显示解析结果。",
  "shot_sequence": "测试序列：send / expect 脚本运行 200 次，统计通过、失败和耗时。",
  "shot_cli_tui": "serialbot-cli tui：两个串口并排，其中一个带波形图。",
  "shot_cli_ai": "serialbot-cli tui --mcp：列出 AI 做过的操作，以及它正在请求的改动。",

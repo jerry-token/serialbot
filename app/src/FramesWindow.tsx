@@ -300,27 +300,6 @@ export function FramesWindow({
     );
   }
 
-  if (building) {
-    return (
-      <div className="frames-window">
-        <FrameBuilder
-          t={t}
-          backend={backend}
-          lang={frameLang}
-          protocols={protocols}
-          initial={building}
-          session={
-            picked && picked.state === "open"
-              ? { id: picked.id, label: picked.alias ? `${picked.alias} (${picked.port})` : picked.port }
-              : null
-          }
-          copy={copy}
-          onClose={() => setBuilding(null)}
-        />
-      </div>
-    );
-  }
-
   const needle = filter.trim().toLowerCase();
   const matching = needle
     ? frames.filter((f) =>
@@ -386,7 +365,10 @@ export function FramesWindow({
           type="button"
           className="chip build-frame"
           title={t.buildFrameHint}
-          onClick={() => setBuilding(builderSourceFor(chosen?.id ?? null, protocols))}
+          aria-pressed={building !== null}
+          onClick={() =>
+            setBuilding(building ? null : builderSourceFor(chosen?.id ?? null, protocols))
+          }
         >
           {t.buildFrame}
         </button>
@@ -400,6 +382,22 @@ export function FramesWindow({
         />
         <span className="muted">{t.framesCount(frames.length, bad)}</span>
       </div>
+      {building && (
+        <FrameBuilder
+          t={t}
+          backend={backend}
+          lang={frameLang}
+          protocols={protocols}
+          initial={building}
+          session={
+            picked && picked.state === "open"
+              ? { id: picked.id, label: picked.alias ? `${picked.alias} (${picked.port})` : picked.port }
+              : null
+          }
+          copy={copy}
+          onClose={() => setBuilding(null)}
+        />
+      )}
       {sessions.length === 0 && <p className="muted">{t.framesNoPort}</p>}
       {sessions.length > 0 && frames.length === 0 && <p className="muted">{t.framesNone}</p>}
       {missed > 0 && <p className="muted">{t.framesMissed(missed)}</p>}

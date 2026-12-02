@@ -140,7 +140,7 @@ export function FrameBuilder({ t, backend, lang, protocols, initial, session, co
   const send = () => {
     if (!built || !session) return;
     backend.writeData(session.id, Uint8Array.from(built.bytes)).then(
-      (n) => setNote(t.builderSent(n, session.label)),
+      () => setNote(t.builderSent(built.bytes.length, session.label)),
       (e: unknown) => setNote(errorMessage(e)),
     );
   };

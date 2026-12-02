@@ -332,6 +332,7 @@ export interface Backend {
   setAiAccess(id: number, allowed: boolean): Promise<void>;
   /** Called with the new port list when a device is plugged in or removed. */
   onPortsChanged(handler: (ports: PortInfo[]) => void): Promise<Unlisten>;
+  /** Sends bytes; resolves to the number of the logged TX entry (not a byte count). */
   writeData(id: number, data: Uint8Array): Promise<number>;
   readLog(id: number, cursor: number, maxBytes: number): Promise<LogChunk>;
   /** Called with the full list whenever sessions are opened, closed or change state. */
