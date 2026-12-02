@@ -134,6 +134,58 @@ pub struct UserProtocol {
     pub protocol: Result<Custom, String>,
 }
 
+/// The protocols folder shared by the app, `serialbot-cli` and MCP.
+///
+/// On Windows it is `SerialBot\protocols` in the user's Documents folder:
+/// the Microsoft Store version keeps what it writes in `AppData` out of other
+/// programs' sight, so a folder there would not be shared with
+/// `serialbot-cli` (or found by the user). Elsewhere, and when Windows has no
+/// Documents folder, it is `protocols` in `config_dir`, the app's settings
+/// folder. See [`folder_in`].
+pub fn folder(config_dir: &Path) -> PathBuf {
+    let documents = if cfg!(windows) {
+        dirs::document_dir()
+    } else {
+        None
+    };
+    folder_in(documents.as_deref(), config_dir)
+}
+
+/// [`folder`] with the Documents folder given: `documents/SerialBot/protocols`,
+/// or `config_dir/protocols` without one. The first time the Documents
+/// folder is used, the `*.toml` files of `config_dir/protocols` (where
+/// earlier versions kept them) are copied there; the old files stay. Once
+/// the new folder exists nothing is copied again, so a file deleted there
+/// does not come back. A copy that fails is skipped: the folder works
+/// without it.
+pub fn folder_in(documents: Option<&Path>, config_dir: &Path) -> PathBuf {
+    let old = config_dir.join("protocols");
+    let Some(documents) = documents else {
+        return old;
+    };
+    let new = documents.join("SerialBot").join("protocols");
+    if !new.exists() {
+        let files: Vec<PathBuf> = std::fs::read_dir(&old)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("toml"))
+            })
+            .collect();
+        if !files.is_empty() && std::fs::create_dir_all(&new).is_ok() {
+            for file in files {
+                if let Some(name) = file.file_name() {
+                    let _ = std::fs::copy(&file, new.join(name));
+                }
+            }
+        }
+    }
+    new
+}
+
 /// Reads one protocol file.
 pub fn load(path: &Path) -> Result<Custom, String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;

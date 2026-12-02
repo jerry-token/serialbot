@@ -429,3 +429,35 @@ impl Drop for TempDir {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
+#[test]
+fn protocol_files_move_to_documents_once() {
+    let root = TempDir::new("folder");
+    let config = root.path().join("config");
+    let documents = root.path().join("Documents");
+    let old = config.join("protocols");
+    std::fs::create_dir_all(&old).expect("old folder");
+    std::fs::write(old.join("board.toml"), "name = \"Board\"\n").expect("a file");
+    std::fs::write(old.join("notes.txt"), "not a protocol").expect("a file");
+
+    // Without a Documents folder the settings folder is used.
+    assert_eq!(custom::folder_in(None, &config), old);
+    // With one, the files are copied there the first time; the old ones stay.
+    let new = custom::folder_in(Some(&documents), &config);
+    assert_eq!(new, documents.join("SerialBot").join("protocols"));
+    assert!(new.join("board.toml").is_file());
+    assert!(!new.join("notes.txt").exists());
+    assert!(old.join("board.toml").is_file());
+    // A file deleted in the new folder does not come back.
+    std::fs::remove_file(new.join("board.toml")).expect("deleted");
+    assert_eq!(custom::folder_in(Some(&documents), &config), new);
+    assert!(!new.join("board.toml").exists());
+    // Nothing to copy: the folder is not made until it is needed.
+    let empty = root.path().join("empty");
+    let fresh = custom::folder_in(Some(&empty), &root.path().join("none"));
+    assert!(!fresh.exists());
+    // Only Windows moves it to Documents (not tried here: that is the real one).
+    if !cfg!(windows) {
+        assert_eq!(custom::folder(&config), old);
+    }
+}

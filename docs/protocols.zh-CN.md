@@ -15,8 +15,10 @@ serialbot-cli monitor COM3 --decode thermostat          # 协议文件夹里的 
 serialbot-cli monitor COM3 --decode ./thermostat.toml   # 任意文件
 ```
 
-协议文件夹是 SerialBot 设置目录下的 `protocols`：Windows 为 `%APPDATA%\cc.aiany.serialbot`，macOS 为
-`~/Library/Application Support/cc.aiany.serialbot`，Linux 为 `~/.config/cc.aiany.serialbot`。
+Windows 上的协议文件夹是 `文档\SerialBot\protocols`，微软商店版和 `serialbot-cli` 共用这个文件夹
+（商店版自己的 AppData 对其他程序不可见）。beta.10 之前的版本把它放在 `%APPDATA%\cc.aiany.serialbot\protocols`，
+第一次用到新文件夹时，旧文件夹里的文件会被复制过来。macOS 为 `~/Library/Application Support/cc.aiany.serialbot/protocols`，
+Linux 为 `~/.config/cc.aiany.serialbot/protocols`。
 
 ## 示例
 

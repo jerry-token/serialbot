@@ -19,9 +19,12 @@ serialbot-cli monitor COM3 --decode thermostat          # thermostat.toml in the
 serialbot-cli monitor COM3 --decode ./thermostat.toml   # any file
 ```
 
-The folder is `protocols` in SerialBot's settings folder: `%APPDATA%\cc.aiany.serialbot` on
-Windows, `~/Library/Application Support/cc.aiany.serialbot` on macOS,
-`~/.config/cc.aiany.serialbot` on Linux.
+On Windows the folder is `Documents\SerialBot\protocols`, so the Microsoft Store version and
+`serialbot-cli` share it (the Store version keeps its own AppData out of other programs' sight).
+Versions before beta.10 kept it in `%APPDATA%\cc.aiany.serialbot\protocols`; the first time the
+new folder is needed, the files there are copied over. On macOS it is
+`~/Library/Application Support/cc.aiany.serialbot/protocols`, on Linux
+`~/.config/cc.aiany.serialbot/protocols`.
 
 ## An example
 

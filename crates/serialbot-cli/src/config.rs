@@ -57,6 +57,43 @@ impl CliConfig {
     }
 }
 
+/// The Microsoft Store package's name; its writes to `AppData` land in
+/// `%LOCALAPPDATA%\Packages\<name>_<publisher id>\LocalCache\Roaming`.
+const STORE_PACKAGE: &str = "Jerry-Token.SerialBot_";
+
+/// The app's settings folders, where its `mcp.json` may be: `config_dir`,
+/// then on Windows the folders the Store version writes to instead.
+pub fn app_dirs(config_dir: &Path) -> Vec<PathBuf> {
+    let mut dirs = vec![config_dir.to_path_buf()];
+    if cfg!(windows)
+        && let Some(local) = dirs::data_local_dir()
+    {
+        dirs.extend(store_dirs(&local));
+    }
+    dirs
+}
+
+/// The Store version's settings folders under `local_app_data`
+/// (`Packages\Jerry-Token.SerialBot_*\LocalCache\Roaming\cc.aiany.serialbot`),
+/// those that exist, in name order.
+pub fn store_dirs(local_app_data: &Path) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(local_app_data.join("Packages"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with(STORE_PACKAGE))
+        .map(|e| e.path().join("LocalCache").join("Roaming").join(IDENTIFIER))
+        .filter(|d| d.is_dir())
+        .collect();
+    dirs.sort();
+    dirs
+}
+
+/// The first of `dirs` whose app has its MCP server on (see [`app_mcp`]).
+pub fn app_mcp_in(dirs: &[PathBuf]) -> Option<(u16, String)> {
+    dirs.iter().find_map(|d| app_mcp(d))
+}
+
 /// The running app's MCP server, from its `mcp.json`: port and token, or
 /// `None` when the file is missing, invalid or the server is off.
 pub fn app_mcp(dir: &Path) -> Option<(u16, String)> {
@@ -104,6 +141,32 @@ mod tests {
         assert!(CliConfig::default().save(&d).is_err());
         std::fs::remove_file(&d).unwrap();
         assert!(config_dir().is_none_or(|p| p.ends_with(IDENTIFIER)));
+    }
+
+    #[test]
+    fn finds_the_store_versions_settings() {
+        let local = dir("store");
+        assert!(store_dirs(&local).is_empty(), "no Packages folder");
+        let store = local
+            .join("Packages")
+            .join("Jerry-Token.SerialBot_abc123")
+            .join("LocalCache")
+            .join("Roaming")
+            .join(IDENTIFIER);
+        std::fs::create_dir_all(&store).unwrap();
+        std::fs::create_dir_all(local.join("Packages").join("Other.App_x")).unwrap();
+        std::fs::create_dir_all(local.join("Packages").join("Jerry-Token.SerialBot_old")).unwrap();
+        assert_eq!(store_dirs(&local), std::slice::from_ref(&store));
+        let plain = dir("plain");
+        assert_eq!(app_mcp_in(&[plain.clone(), store.clone()]), None);
+        std::fs::write(
+            store.join("mcp.json"),
+            r#"{"enabled": true, "port": 9634, "token": "t"}"#,
+        )
+        .unwrap();
+        assert_eq!(app_mcp_in(&[plain, store]), Some((9634, "t".into())));
+        assert_eq!(app_dirs(&local)[0], local);
+        std::fs::remove_dir_all(&local).unwrap();
     }
 
     #[test]
