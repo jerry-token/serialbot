@@ -103,6 +103,8 @@ pub struct Strings {
     pub cannot_read: &'static str,
     /// The data to send is empty.
     pub empty_data: &'static str,
+    /// Said after a busy port; `{}` is the port.
+    pub busy_app: &'static str,
     /// `--field` without `--frame`.
     pub field_needs_frame: &'static str,
     /// Interactive terminal texts.
@@ -462,6 +464,7 @@ static EN: Strings = Strings {
     modem_closed_early: "the device closed the port after the last block",
     cannot_read: "cannot read",
     empty_data: "nothing to send",
+    busy_app: "if SerialBot has it open, use app:{} to go through the app",
     field_needs_frame: "--field gives a value for --frame; name the description with --frame",
     term: &EN_TERM,
     mcp: &EN_MCP,
@@ -488,7 +491,7 @@ static EN: Strings = Strings {
         ),
         (
             "send.port",
-            "Serial port (/dev/ttyUSB0, COM3) or network address (tcp://host:port, tcp-server://:9000, udp://host:port)",
+            "Serial port (/dev/ttyUSB0, COM3) or network address (tcp://host:port, tcp-server://:9000, udp://host:port); app:COM3 uses the port SerialBot has open",
         ),
         ("send.baud", "Baud rate"),
         ("send.data", "Data bits (5-8)"),
@@ -533,7 +536,7 @@ static EN: Strings = Strings {
         ),
         (
             "monitor.port",
-            "Serial port (/dev/ttyUSB0, COM3) or network address (tcp://host:port, tcp-server://:9000, udp://host:port)",
+            "Serial port (/dev/ttyUSB0, COM3) or network address (tcp://host:port, tcp-server://:9000, udp://host:port); app:COM3 uses the port SerialBot has open",
         ),
         ("monitor.baud", "Baud rate"),
         ("monitor.data", "Data bits (5-8)"),
@@ -571,7 +574,10 @@ static EN: Strings = Strings {
             "signal",
             "Set DTR/RTS, send a BREAK or run a reset sequence within one open, then show the line levels",
         ),
-        ("signal.port", "Serial port (/dev/ttyUSB0, COM3)"),
+        (
+            "signal.port",
+            "Serial port (/dev/ttyUSB0, COM3); app:COM3 uses the port SerialBot has open",
+        ),
         ("signal.baud", "Baud rate"),
         ("signal.data", "Data bits (5-8)"),
         ("signal.parity", "Parity"),
@@ -594,7 +600,7 @@ static EN: Strings = Strings {
         ),
         (
             "open.port",
-            "Serial port (/dev/ttyUSB0, COM3) or network address; minicom's -D works too",
+            "Serial port (/dev/ttyUSB0, COM3) or network address; minicom's -D works too; app:COM3 uses the port SerialBot has open",
         ),
         ("open.baud", "Baud rate"),
         ("open.data", "Data bits (5-8)"),
@@ -639,7 +645,10 @@ static EN: Strings = Strings {
             "tui",
             "Full-screen terminal: several sessions side by side, a session list and scrollback; Ctrl+A Z lists the keys",
         ),
-        ("tui.ports", "Ports to open at the start; /open adds more"),
+        (
+            "tui.ports",
+            "Ports to open at the start (app:COM3 for one SerialBot has open); /open adds more",
+        ),
         (
             "tui.baud",
             "Baud rate of every port (/open <port> <baud> for another)",
@@ -695,7 +704,7 @@ static EN: Strings = Strings {
         ),
         (
             "run.port",
-            "Serial port (/dev/ttyUSB0, COM3) or network address",
+            "Serial port (/dev/ttyUSB0, COM3) or network address; app:COM3 uses the port SerialBot has open",
         ),
         ("run.baud", "Baud rate"),
         ("run.data", "Data bits (5-8)"),
@@ -788,6 +797,7 @@ static ZH: Strings = Strings {
     modem_closed_early: "设备在最后一块之后关闭了端口",
     cannot_read: "无法读取",
     empty_data: "没有要发送的数据",
+    busy_app: "如果是 SerialBot 打开了它，可以用 app:{} 通过 App 使用",
     field_needs_frame: "--field 是给 --frame 的字段值；请用 --frame 指定协议描述",
     term: &ZH_TERM,
     mcp: &ZH_MCP,
@@ -811,7 +821,7 @@ static ZH: Strings = Strings {
         ),
         (
             "send.port",
-            "串口（/dev/ttyUSB0、COM3）或网络地址（tcp://主机:端口、tcp-server://:9000、udp://主机:端口）",
+            "串口（/dev/ttyUSB0、COM3）或网络地址（tcp://主机:端口、tcp-server://:9000、udp://主机:端口）；app:COM3 表示使用 SerialBot 已打开的串口",
         ),
         ("send.baud", "波特率"),
         ("send.data", "数据位（5-8）"),
@@ -856,7 +866,7 @@ static ZH: Strings = Strings {
         ),
         (
             "monitor.port",
-            "串口（/dev/ttyUSB0、COM3）或网络地址（tcp://主机:端口、tcp-server://:9000、udp://主机:端口）",
+            "串口（/dev/ttyUSB0、COM3）或网络地址（tcp://主机:端口、tcp-server://:9000、udp://主机:端口）；app:COM3 表示使用 SerialBot 已打开的串口",
         ),
         ("monitor.baud", "波特率"),
         ("monitor.data", "数据位（5-8）"),
@@ -891,7 +901,10 @@ static ZH: Strings = Strings {
             "signal",
             "在一次打开内设置 DTR/RTS、发送 BREAK 或执行复位时序，然后显示各信号线电平",
         ),
-        ("signal.port", "串口（/dev/ttyUSB0、COM3）"),
+        (
+            "signal.port",
+            "串口（/dev/ttyUSB0、COM3）；app:COM3 表示使用 SerialBot 已打开的串口",
+        ),
         ("signal.baud", "波特率"),
         ("signal.data", "数据位（5-8）"),
         ("signal.parity", "校验位"),
@@ -914,7 +927,7 @@ static ZH: Strings = Strings {
         ),
         (
             "open.port",
-            "串口（/dev/ttyUSB0、COM3）或网络地址；也支持 minicom 的 -D",
+            "串口（/dev/ttyUSB0、COM3）或网络地址；也支持 minicom 的 -D；app:COM3 表示使用 SerialBot 已打开的串口",
         ),
         ("open.baud", "波特率"),
         ("open.data", "数据位（5-8）"),
@@ -959,7 +972,10 @@ static ZH: Strings = Strings {
             "tui",
             "全屏界面：多个会话分屏显示，带会话列表和回看；Ctrl+A Z 查看按键",
         ),
-        ("tui.ports", "启动时打开的端口；之后可用 /open 再开"),
+        (
+            "tui.ports",
+            "启动时打开的端口（app:COM3 表示 SerialBot 已打开的串口）；之后可用 /open 再开",
+        ),
         (
             "tui.baud",
             "所有端口的波特率（其他波特率用 /open <端口> <波特率>）",
@@ -1007,7 +1023,10 @@ static ZH: Strings = Strings {
             "run",
             "运行脚本（send、expect、wait、dtr、rts、break、mark、timeout、ending）或 App 导出的命令分组；遇到失败即停止",
         ),
-        ("run.port", "串口（/dev/ttyUSB0、COM3）或网络地址"),
+        (
+            "run.port",
+            "串口（/dev/ttyUSB0、COM3）或网络地址；app:COM3 表示使用 SerialBot 已打开的串口",
+        ),
         ("run.baud", "波特率"),
         ("run.data", "数据位（5-8）"),
         ("run.parity", "校验位"),

@@ -249,6 +249,7 @@ serialbot-cli monitor /dev/ttyUSB0 --until 'boot ok'  # receive only (text, --he
 serialbot-cli monitor /dev/ttyUSB0 --decode modbus-rtu # one line per message (slcan, or your .toml)
 serialbot-cli send /dev/ttyUSB0 --frame template:modbus-requests --field slave=1 --field function=3 --field register=0 --field 'count or value=2'  # build a frame, CRC worked out
 serialbot-cli signal /dev/ttyUSB0 dtr=0 100ms dtr=1   # DTR/RTS steps, BREAK
+serialbot-cli monitor app:COM3                        # a port the app has open, through the app
 serialbot-cli run /dev/ttyUSB0 boot.txt               # a script: send, expect, wait, dtr, rts, mark …
 serialbot-cli run /dev/ttyUSB0 boot.txt --runs 100  # 100 runs, then the tally (--keep-going)
 serialbot-cli open /dev/ttyUSB0 -b 921600             # interactive terminal with minicom's keys (Ctrl+A Z lists them)
@@ -271,6 +272,7 @@ serialbot-cli mcp serve                               # MCP server without the a
 
 - **`open`** replaces minicom/picocom: the same `Ctrl+A` letters (`X` quit, `L` log, `S` send a file, `1`/`2` DTR/RTS …), an input box with history and Ctrl+R, `/` commands with Tab completion (`/frame` builds a frame from field values), raw mode for shells and vim, and reconnecting when the device comes back. When its input or output is piped, it acts as a plain pipe.
 - **`tui`** shows up to four sessions side by side or stacked (`Ctrl+A |`, `Ctrl+A -`, `Ctrl+A ←/→`, mouse), with a session list and scrollback. `Ctrl+A V` draws a waveform of the numbers in the data (`name=value`, number columns, `--plot 'temp=([0-9.]+)'`, or `--plot justfloat` for VOFA+ frames), up to six curves told apart by color *and* point shape. `--mcp` adds the AI panel, where an agent's changes are allowed with `y`/`s` or refused with `n`. `/groups <file>` shows the app's exported command groups.
+- **`app:` ports** reach a port the app has open: `serialbot-cli monitor app:COM3` (or `app:<alias>`) goes through the app's MCP server, so the app keeps the port and its log while scripts send and read. The app needs its MCP server on, and it asks before each change, as it does for an AI agent.
 - **`mcp serve`** keeps its token in `cli.json` next to the app's settings; `mcp stdio` is the bridge for Claude Desktop, to `mcp serve` or, if it is not running, the app.
 - Exit codes for scripts: 0 ok, 1 timeout, 2 bad arguments, 3 port busy or missing, 4 device gone.
 - Messages follow the system language (English or Chinese). `serialbot-cli completions bash|zsh|fish|powershell` prints completions.

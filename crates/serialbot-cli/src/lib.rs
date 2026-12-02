@@ -18,6 +18,7 @@ pub mod script;
 pub mod term;
 pub mod tui;
 pub mod values;
+pub mod via_app;
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -326,6 +327,9 @@ pub(crate) mod testing {
             let devices: Devices = Arc::default();
             let registry = Arc::clone(&devices);
             let opener = move |config: &SerialConfig| -> Result<Connection, TransportError> {
+                if config.path.starts_with("busy") || config.path.starts_with("app:busy") {
+                    return Err(TransportError::Busy(config.path.clone()));
+                }
                 if !config.path.starts_with("mock") {
                     return Err(TransportError::NotFound(config.path.clone()));
                 }

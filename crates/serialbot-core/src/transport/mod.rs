@@ -65,6 +65,9 @@ pub enum TransportKind {
     Udp,
     /// An in-memory mock used by tests.
     Mock,
+    /// A session the SerialBot app holds, reached through its MCP server
+    /// (`serialbot-cli`'s `app:` ports).
+    App,
 }
 
 /// What a connection can do beyond reading and writing bytes.

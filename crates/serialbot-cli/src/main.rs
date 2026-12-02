@@ -19,7 +19,15 @@ fn main() {
     // another thread.
     let mut out = stdout;
     let mut err = std::io::stderr();
-    let manager = Arc::new(SessionManager::with_serial_ports());
+    // `app:` ports go through the running app (see `via_app`).
+    let manager = Arc::new(SessionManager::new(
+        serialbot_cli::via_app::opener(
+            serialbot_cli::config::config_dir(),
+            Box::new(serialbot_core::transport::open),
+        ),
+        Arc::new(serialbot_core::clock::SystemClock),
+        serialbot_core::session::SessionOptions::default(),
+    ));
     let interrupted = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&interrupted);
     // Without a handler Ctrl+C would kill the process before the port is
