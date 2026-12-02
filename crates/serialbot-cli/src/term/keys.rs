@@ -119,6 +119,9 @@ pub enum Slash {
     Run(String),
     /// `/stop`: stop a running script or file send.
     Stop,
+    /// `/frame [<protocol> [name=value …]]`: build a frame from field values
+    /// and send it; the text after `frame`, as typed.
+    Frame(String),
     /// `/raw`: switch to raw mode.
     Raw,
     /// `/echo`: local echo on/off.
@@ -169,6 +172,7 @@ pub const SLASH_COMMANDS: &[(&str, &str)] = &[
     ("close", ""),
     ("dtr", ""),
     ("echo", ""),
+    ("frame", "[<protocol> [name=value …]]"),
     ("help", ""),
     ("hex", ""),
     ("log", "[file]"),
@@ -211,6 +215,7 @@ impl Slash {
             ("run", Some(a)) => Self::Run(a),
             ("raw", None) => Self::Raw,
             ("stop", None) => Self::Stop,
+            ("frame", a) => Self::Frame(a.map_or_else(String::new, |_| after_name(text))),
             ("echo", None) => Self::Echo,
             ("dtr", None) => Self::Dtr,
             ("rts", None) => Self::Rts,
@@ -224,12 +229,7 @@ impl Slash {
             ("group", Some(a)) => Self::Group(a),
             ("cmd", Some(a)) => Self::Cmd(a),
             // The pattern as typed: spaces in a regex matter.
-            ("plot", a) => Self::Plot(a.map(|_| {
-                let typed = text.trim_start();
-                typed[typed.find(char::is_whitespace).unwrap_or(typed.len())..]
-                    .trim()
-                    .to_owned()
-            })),
+            ("plot", a) => Self::Plot(a.map(|_| after_name(text))),
             ("open", Some(_)) => match rest.as_slice() {
                 [port] => Self::Open {
                     port: (*port).to_owned(),
@@ -248,6 +248,42 @@ impl Slash {
             _ => invalid(),
         }
     }
+}
+
+/// The text after the command's name, as typed (trimmed).
+fn after_name(text: &str) -> String {
+    let typed = text.trim_start();
+    typed[typed.find(char::is_whitespace).unwrap_or(typed.len())..]
+        .trim()
+        .to_owned()
+}
+
+/// Splits `/frame`'s text into words: spaces separate them, except inside
+/// `"…"` or `'…'` (which may start mid-word: `"function=Read holding"` or
+/// `function="Read holding"`); `\"` inside double quotes is a quote. An
+/// unclosed quote runs to the end.
+pub fn words(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quote: Option<char> = None;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some('"'), '\\') if chars.peek() == Some(&'"') => {
+                word.get_or_insert_with(String::new).push('"');
+                chars.next();
+            }
+            (Some(q), c) if c == q => quote = None,
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                word.get_or_insert_with(String::new);
+            }
+            (None, c) if c.is_whitespace() => words.extend(word.take()),
+            (_, c) => word.get_or_insert_with(String::new).push(c),
+        }
+    }
+    words.extend(word);
+    words
 }
 
 /// What a key asks for.
@@ -722,6 +758,25 @@ mod tests {
     }
 
     #[test]
+    fn frame_words_keep_quoted_spaces() {
+        let w = |t: &str| words(t);
+        assert_eq!(w("  "), Vec::<String>::new());
+        assert_eq!(w("modbus slave=1"), ["modbus", "slave=1"]);
+        assert_eq!(
+            w(r#"m "function=Read holding" text='a b' q="say \"hi\"" e="""#),
+            [
+                "m",
+                "function=Read holding",
+                "text=a b",
+                r#"q=say "hi""#,
+                "e="
+            ]
+        );
+        assert_eq!(w(r#"a "open end"#), ["a", "open end"]);
+        assert_eq!(w(r"x='\n'"), [r"x=\n"]);
+    }
+
+    #[test]
     fn slash_commands_parse_their_arguments() {
         let cases = [
             ("baud 115200", Slash::Baud(115_200)),
@@ -730,6 +785,11 @@ mod tests {
             ("log", Slash::Log(None)),
             ("log my file.log", Slash::Log(Some("my file.log".into()))),
             ("send-file fw.bin", Slash::SendFile("fw.bin".into())),
+            ("frame", Slash::Frame(String::new())),
+            (
+                "FRAME  template:x  a=\"b  c\" ",
+                Slash::Frame("template:x  a=\"b  c\"".into()),
+            ),
             ("run boot.txt", Slash::Run("boot.txt".into())),
             ("raw", Slash::Raw),
             ("stop", Slash::Stop),

@@ -104,6 +104,7 @@ pub fn prepare(args: &TuiArgs, manager: &Arc<SessionManager>, env: &Env) -> Resu
             lang: env.lang,
             color: env.color,
             utc_offset_min: env.utc_offset_min,
+            protocols: env.protocols_dir.clone(),
         },
         hex: args.hex,
         time: args.time,

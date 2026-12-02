@@ -182,6 +182,13 @@ fn starts_empty_and_opens_sessions_from_the_input_box() {
         "{}",
         r.row(29)
     );
+    // `/frame` builds a frame from field values (the console does it).
+    r.type_line("/frame template:modbus-requests slave=1 function=3 register=0 'count or value=2'");
+    assert_eq!(
+        r.device("mock0").take_written(),
+        [1, 3, 0, 0, 0, 2, 0xC4, 0x0B]
+    );
+    r.until_shows("frame sent: 01 03 00 00 00 02 C4 0B");
     r.type_line("AT");
     // Enter sends one CR, as a terminal does: shells that take CR and LF
     // as two Enters would answer twice to CRLF.

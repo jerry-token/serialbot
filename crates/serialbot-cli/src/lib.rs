@@ -81,6 +81,24 @@ impl std::fmt::Debug for Context<'_> {
     }
 }
 
+/// What `open` gets from the context.
+fn open_io(
+    ctx: &Context<'_>,
+    stdin: Option<Box<dyn std::io::Read + Send>>,
+    color: bool,
+    protocols: Option<std::path::PathBuf>,
+) -> commands::open::Io {
+    commands::open::Io {
+        stdin: stdin.unwrap_or_else(|| Box::new(std::io::empty())),
+        terminal: ctx.interactive,
+        interrupted: Arc::clone(&ctx.interrupted),
+        utc_offset_min: ctx.utc_offset_min,
+        color,
+        lang: ctx.lang,
+        protocols,
+    }
+}
+
 /// Runs the command line `args` (the first item is the program name) and
 /// returns the process exit code ([`Exit`]). Help and version go to
 /// `ctx.out` with code 0; argument errors to `ctx.err` with code 2.
@@ -114,13 +132,12 @@ where
     };
     let color = cli.color.enabled(ctx.out_is_terminal, ctx.no_color);
     let stdin = ctx.stdin.take();
-    let mut out = Output::new(
-        ctx.out,
-        ctx.err,
-        ctx.lang,
-        cli.color.enabled(ctx.out_is_terminal, ctx.no_color),
-    );
     let protocols = ctx.protocols_dir.clone();
+    let (stdin, mut open) = match &cli.command {
+        Command::Open(_) => (None, Some(open_io(ctx, stdin, color, protocols.clone()))),
+        _ => (stdin, None),
+    };
+    let mut out = Output::new(ctx.out, ctx.err, ctx.lang, color);
     let result = match &cli.command {
         Command::Ports(a) => commands::ports::run(a, &*ctx.list_ports, &mut out),
         Command::Completions(a) => {
@@ -149,17 +166,10 @@ where
             run_mcp(&m.command, &env, stdin, &mut out)
         }
         Command::Run(a) => commands::run::run(a, &ctx.manager, &ctx.interrupted, &mut out),
-        Command::Open(a) => {
-            let io = commands::open::Io {
-                stdin: stdin.unwrap_or_else(|| Box::new(std::io::empty())),
-                terminal: ctx.interactive,
-                interrupted: Arc::clone(&ctx.interrupted),
-                utc_offset_min: ctx.utc_offset_min,
-                color,
-                lang: ctx.lang,
-            };
-            commands::open::run(a, &ctx.manager, io, &mut out)
-        }
+        Command::Open(a) => match open.take() {
+            Some(io) => commands::open::run(a, &ctx.manager, io, &mut out),
+            None => Ok(()),
+        },
         Command::Tui(a) => {
             let env = commands::tui::Env {
                 terminal: ctx.interactive,

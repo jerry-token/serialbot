@@ -29,6 +29,7 @@ fn console() -> (Fixture, Console, MockDevice) {
         lang: Lang::En,
         color: false,
         utc_offset_min: 0,
+        protocols: Some(f.config_dir.join("protocols")),
     };
     let console = Console::new(session, Arc::clone(&f.manager), settings).unwrap();
     (f, console, device)
@@ -84,4 +85,70 @@ fn commands_that_need_the_screen_come_back_as_effects() {
     assert!(!c.is_lost());
     assert_eq!(c.settings().port, "mock0");
     assert_eq!(c.session().state(), SessionState::Open);
+}
+
+#[test]
+fn frames_are_built_listed_and_explained() {
+    let (f, mut console, device) = console();
+    let dir = f.config_dir.join("protocols");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("line.toml"),
+        "name = \"Line\"\n[frame]\nend = \"0A\"\n[[field]]\nname = \"text\"\ntype = \"ascii\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("regs.toml"),
+        "name = \"Regs\"\n[frame]\nheader = \"02\"\n[[field]]\nname = \"n\"\ntype = \"u8\"\n[[field]]\nname = \"regs\"\ntype = \"u16\"\ncount = \"n\"\n",
+    )
+    .unwrap();
+    let mut notes = Vec::new();
+    let mut run = |text: &str, notes: &mut Vec<String>| {
+        notes.clear();
+        assert!(console.command(Slash::parse(text), notes).is_none());
+        notes.join("\n")
+    };
+
+    let listed = run("frame", &mut notes);
+    assert!(
+        listed.starts_with("frames can be built from: user:line, user:regs, template:example"),
+        "{listed}"
+    );
+    let fields = run("frame template:example", &mut notes);
+    assert!(fields.contains("len (worked out if left out)"), "{fields}");
+    assert!(fields.contains("temp [°C]"), "{fields}");
+    assert!(fields.contains("cmd (Read temperature | "), "{fields}");
+    let counted = run("frame regs", &mut notes);
+    assert!(
+        counted.contains("n (worked out if left out, count of regs)"),
+        "{counted}"
+    );
+    assert_eq!(
+        run("frame regs regs=1,2", &mut notes),
+        "frame sent: 02 02 01 00 02 00"
+    );
+    device.take_written();
+
+    let sent = run(
+        r#"frame template:modbus-requests slave=1 "function=Read holding registers" register=0 "count or value=2""#,
+        &mut notes,
+    );
+    assert_eq!(sent, "frame sent: 01 03 00 00 00 02 C4 0B");
+    assert_eq!(device.take_written(), [1, 3, 0, 0, 0, 2, 0xC4, 0x0B]);
+    assert_eq!(
+        run("frame line text='a b'", &mut notes),
+        "frame sent: 61 20 62 0A"
+    );
+    assert_eq!(device.take_written(), b"a b\n");
+
+    assert!(
+        run("frame line oops", &mut notes).starts_with("oops: write field values as name=value")
+    );
+    assert!(run("frame line =x", &mut notes).starts_with("=x: write"));
+    assert!(run("frame line nope=1", &mut notes).contains("nope"));
+    assert!(run("frame modbus-rtu", &mut notes).starts_with("failed: no description"));
+    assert!(
+        device.take_written().is_empty(),
+        "nothing sent after a mistake"
+    );
 }

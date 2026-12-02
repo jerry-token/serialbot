@@ -153,6 +153,11 @@ serialbot-cli send COM3 --frame template:modbus-requests \
 serialbot-cli send COM3 --frame thermostat --field "cmd=Read temperature"
 ```
 
+In `serialbot-cli open` and `tui`, `/frame` does it while you watch the replies: `/frame` alone
+lists the descriptions, `/frame thermostat` its fields, and
+`/frame thermostat "cmd=Read temperature"` sends the frame and shows its bytes. Quote values
+with spaces.
+
 AI agents do the same with `io.write`: `{"session": "plc", "frame": {"protocol":
 "user:thermostat", "values": {"cmd": "Read temperature"}}}`.
 

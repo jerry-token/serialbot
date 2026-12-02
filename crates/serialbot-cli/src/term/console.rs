@@ -105,6 +105,31 @@ pub struct Settings {
     pub color: bool,
     /// Local time zone, minutes east of UTC.
     pub utc_offset_min: i32,
+    /// The protocols folder `/frame` looks in.
+    pub protocols: Option<PathBuf>,
+}
+
+/// One field of `/frame <protocol>`: its name, unit, named values, and
+/// whether it is worked out when left out.
+fn field_hint(field: &serialbot_decode::custom::FormField, t: &crate::i18n::Term) -> String {
+    use serialbot_decode::custom::Fill;
+    let unit = field.unit.as_ref().map(|u| format!(" [{u}]"));
+    let names = (!field.values.is_empty()).then(|| {
+        let names: Vec<&str> = field.values.iter().map(|(_, n)| n.as_str()).collect();
+        format!(" ({})", names.join(" | "))
+    });
+    let fill = field.fill.as_ref().map(|fill| match fill {
+        Fill::Length => format!(" ({})", t.frame_auto),
+        Fill::CountOf(of) => format!(
+            " ({}, {})",
+            t.frame_auto,
+            t.frame_count_of.replace("{}", of)
+        ),
+    });
+    [Some(field.name.clone()), unit, names, fill]
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 /// What one tick brought.
@@ -343,6 +368,7 @@ impl Console {
             Slash::SendFile(path) => self.send_file(&path, notes),
             Slash::Run(path) => self.run_script(&path, notes),
             Slash::Stop => self.stop_jobs_but_capture(),
+            Slash::Frame(text) => self.frame(&text, notes),
             Slash::Raw => return Some(Effect::Raw),
             Slash::Dtr => return self.local(Local::ToggleDtr, notes),
             Slash::Rts => return self.local(Local::ToggleRts, notes),
@@ -362,6 +388,62 @@ impl Console {
             Slash::Invalid(text) => notes.push(format!("/{text}: {}", t.unknown_command)),
         }
         None
+    }
+
+    /// `/frame`: with no protocol, the descriptions there are; with only a
+    /// protocol, its fields; with `name=value` words, the frame is built and
+    /// sent, and its bytes noted.
+    fn frame(&mut self, text: &str, notes: &mut Vec<String>) {
+        use serialbot_decode::custom;
+        let t = self.term();
+        let dir = self.settings.protocols.clone();
+        let words = super::keys::words(text);
+        let Some((spec, fields)) = words.split_first() else {
+            let mut known: Vec<String> = dir
+                .as_deref()
+                .map(custom::load_dir)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|p| p.id)
+                .collect();
+            known.extend(
+                custom::TEMPLATES
+                    .iter()
+                    .map(|x| format!("template:{}", x.id)),
+            );
+            notes.push(format!("{}: {}", t.frame_from, known.join(", ")));
+            return;
+        };
+        let lang = match self.settings.lang {
+            Lang::En => serialbot_decode::Lang::En,
+            Lang::Zh => serialbot_decode::Lang::Zh,
+        };
+        let protocol = match serialbot_decode::find_custom(spec, dir.as_deref()) {
+            Ok(p) => p,
+            Err(e) => return notes.push(format!("{}: {e}", t.failed)),
+        };
+        if fields.is_empty() {
+            let form: Vec<String> = protocol.form().iter().map(|f| field_hint(f, t)).collect();
+            notes.push(format!("{spec} {}: {}", t.frame_fields, form.join(" · ")));
+            return;
+        }
+        let mut values = std::collections::BTreeMap::new();
+        for word in fields {
+            match word.split_once('=') {
+                Some((name, value)) if !name.is_empty() => {
+                    values.insert(name.to_owned(), value.to_owned());
+                }
+                _ => return notes.push(format!("{word}: {}", t.frame_expected)),
+            }
+        }
+        match protocol.encode(&values, lang) {
+            Ok(bytes) => {
+                let hex: Vec<String> = bytes.iter().map(|b| format!("{b:02X}")).collect();
+                self.send(&bytes, notes);
+                notes.push(format!("{}: {}", t.frame_sent, hex.join(" ")));
+            }
+            Err(e) => notes.push(format!("{}: {e}", t.failed)),
+        }
     }
 
     fn result(

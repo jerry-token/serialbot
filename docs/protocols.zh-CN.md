@@ -139,6 +139,10 @@ serialbot-cli send COM3 --frame template:modbus-requests \
 serialbot-cli send COM3 --frame thermostat --field "cmd=Read temperature"
 ```
 
+在 `serialbot-cli open` 和 `tui` 里，用 `/frame` 组帧，可以边发边看回复：只输入 `/frame` 会列出可用的协议，
+`/frame thermostat` 列出它的字段，`/frame thermostat "cmd=Read temperature"` 会发送这一帧并显示它的字节。
+值里有空格时要加引号。
+
 AI 用 `io.write` 组帧，写法相同：`{"session": "plc", "frame": {"protocol":
 "user:thermostat", "values": {"cmd": "Read temperature"}}}`。
 
