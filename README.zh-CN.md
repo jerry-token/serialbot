@@ -249,6 +249,7 @@ serialbot-cli monitor /dev/ttyUSB0 --until 'boot ok'  # 只接收（文本、--h
 serialbot-cli monitor /dev/ttyUSB0 --decode modbus-rtu # 每条消息一行（或 slcan、自定义 .toml）
 serialbot-cli send /dev/ttyUSB0 --frame template:modbus-requests --field slave=1 --field function=3 --field register=0 --field 'count or value=2'  # 按字段组帧，自动算 CRC
 serialbot-cli signal /dev/ttyUSB0 dtr=0 100ms dtr=1   # DTR/RTS 时序、BREAK
+serialbot-cli monitor app:COM3                        # 通过 App 使用它已打开的串口
 serialbot-cli run /dev/ttyUSB0 boot.txt               # 脚本：send、expect、wait、dtr、rts、mark……
 serialbot-cli run /dev/ttyUSB0 boot.txt --runs 100  # 跑 100 轮后打印统计（--keep-going）
 serialbot-cli open /dev/ttyUSB0 -b 921600             # 交互终端，快捷键与 minicom 兼容（Ctrl+A Z 查看）
@@ -271,6 +272,7 @@ serialbot-cli mcp serve                               # 不打开 App 也能运�
 
 - **`open`** 可以替代 minicom/picocom：`Ctrl+A` 加字母的含义相同（`X` 退出、`L` 保存日志、`S` 发送文件、`1`/`2` DTR/RTS……），输入框支持历史和 Ctrl+R 搜索，`/` 命令可按 Tab 补全（`/frame` 按字段值组帧），原始模式可跑 shell 和 vim，设备拔插后自动重连。输出重定向到管道时，它就是一个普通的管道。
 - **`tui`** 最多同时显示四个会话，可左右或上下分屏（`Ctrl+A |`、`Ctrl+A -`、`Ctrl+A ←/→`、鼠标），并带会话列表和历史回看。`Ctrl+A V` 把数据里的数值画成波形（`name=value`、数字列，`--plot 'temp=([0-9.]+)'`，或用 `--plot justfloat` 读 VOFA+ 帧），最多 6 条曲线，用颜色**和**点形区分。`--mcp` 打开 AI 面板，按 `y`/`s` 允许、`n` 拒绝智能体的修改操作。`/groups <文件>` 显示 App 导出的命令分组。
+- **`app:` 端口**：用来使用 App 已打开的串口。`serialbot-cli monitor app:COM3`（或 `app:<别名>`）会通过 App 的 MCP 服务收发，串口和日志仍由 App 持有，脚本照样能发送和读取。App 需要打开 MCP 服务；每次改动前它都会先询问你，和对待 AI 智能体一样。
 - **`mcp serve`** 的 token 保存在 App 设置旁边的 `cli.json`；`mcp stdio` 是给 Claude Desktop 用的桥接，优先连到 `mcp serve`，它没有运行时再连到 App。
 - 退出码便于写脚本：0 成功、1 超时、2 参数错误、3 串口被占用或不存在、4 设备断开。
 - 提示文字跟随系统语言（中文或英文）。`serialbot-cli completions bash|zsh|fish|powershell` 输出命令补全脚本。

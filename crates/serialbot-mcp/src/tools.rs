@@ -196,6 +196,10 @@ pub(crate) struct ReadArgs {
     /// Cursor to read from (default 0: the oldest entry still kept).
     #[serde(default)]
     pub cursor: u64,
+    /// Start at the end instead of `cursor`: nothing is returned but the
+    /// cursor new entries will start at, to read only what comes next.
+    #[serde(default)]
+    pub from_end: bool,
     /// Payload budget in bytes (default 16384, max 1048576). At least one
     /// entry is returned even if it is larger.
     #[serde(default)]
@@ -381,6 +385,7 @@ impl From<SessionSummary> for SessionOut {
                 TransportKind::TcpServer => "tcp-server",
                 TransportKind::Udp => "udp",
                 TransportKind::Mock => "mock",
+                TransportKind::App => "app",
             }
             .into(),
             state: state.into(),
@@ -1014,9 +1019,12 @@ impl SerialTools {
             .transpose()?
             .map(|(_, d)| d);
         let session = self.session(&args.session)?;
-        let result = session
-            .read(Cursor(args.cursor), budget)
-            .map_err(|e| e.to_string())?;
+        let cursor = if args.from_end {
+            session.end()
+        } else {
+            Cursor(args.cursor)
+        };
+        let result = session.read(cursor, budget).map_err(|e| e.to_string())?;
         let mut frames = None;
         let entries = if let Some(decoder) = &mut decoder {
             let mut out = Vec::new();

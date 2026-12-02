@@ -32,6 +32,7 @@ pub mod bridge;
 pub mod clients;
 pub mod guard;
 mod payload;
+pub mod remote;
 pub mod server;
 mod tools;
 

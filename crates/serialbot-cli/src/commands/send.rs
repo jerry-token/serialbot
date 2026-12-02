@@ -125,7 +125,16 @@ pub(crate) fn open(
             }
             _ => Exit::Busy,
         };
-        Failure::new(exit, format!("{} {}: {e}", s.cannot_open, port.port))
+        let busy = matches!(
+            e,
+            ManagerError::Session(SessionError::Transport(TransportError::Busy(_)))
+        ) && !port.port.starts_with(crate::via_app::PREFIX);
+        let hint = if busy {
+            format!(" ({})", s.busy_app.replace("{}", &port.port))
+        } else {
+            String::new()
+        };
+        Failure::new(exit, format!("{} {}: {e}{hint}", s.cannot_open, port.port))
     })
 }
 
@@ -433,8 +442,19 @@ mod tests {
         let ran = f.run(&["send", "/dev/nothing", "AT"]);
         assert_eq!(ran.code, Exit::Busy as u8);
         assert!(ran.err.contains("cannot open /dev/nothing"), "{}", ran.err);
+        assert!(!ran.err.contains("app:"), "{}", ran.err);
         let ran = f.run(&["send", "mock0", "AT", "--baud", "0"]);
         assert_eq!(ran.code, Exit::Usage as u8, "{}", ran.err);
+        // A busy port may be the app's: the way through it is named.
+        let ran = f.run(&["send", "busy3", "AT"]);
+        assert_eq!(ran.code, Exit::Busy as u8);
+        assert!(
+            ran.err.contains("use app:busy3 to go through the app"),
+            "{}",
+            ran.err
+        );
+        let ran = f.run(&["send", "app:busy3", "AT"]);
+        assert!(!ran.err.contains("use app:"), "{}", ran.err);
     }
 
     #[test]

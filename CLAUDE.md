@@ -107,7 +107,9 @@ Not automated, still required, in English and Chinese alike:
   - `src/lib.rs` — `run(args, Context)`: commands get output, language and devices passed in
   - `src/commands/` — one file per subcommand (`ports`, `send`, `monitor`, `signal`, `open`, `run`,
     `mcp`: `mcp serve` asks in the terminal, `mcp stdio` bridges to it or the app)
-  - `src/config.rs` — `cli.json` (MCP token and port) next to the app's settings
+  - `src/config.rs` — `cli.json` (MCP token and port) next to the app's settings; the app's
+    `mcp.json`, also in the Store version's folder
+  - `src/via_app.rs` — `app:` ports: a port the app holds, used through its MCP server
   - `src/script.rs` — `run` / `/run` scripts on the shared engine in `serialbot-jobs`
   - `src/term/` — the interactive terminal: `keys.rs` (minicom keys, pure), `editor.rs`
     (input box), `feed.rs` (entries to lines), `screen.rs` (redraws only the bottom rows),
@@ -127,6 +129,8 @@ Not automated, still required, in English and Chinese alike:
   - `src/tools.rs` — the curated tools; all device work goes through `SessionManager`
   - `src/lib.rs` — `router`/`serve`: bearer token, Host allowlist, Origin rejected
   - `src/server.rs` — `RunningServer`: bind local or LAN, port fallback, stop
+  - `src/remote.rs` — `Remote`: a client of the app's tools, and connections to its sessions
+    (`serialbot-cli`'s `app:` ports)
   - `src/approval.rs` — `Approvals`: the queue of agent actions waiting for the user
   - `src/clients.rs` — the settings to copy into Claude Desktop / Cursor / VS Code / Codex /
     Gemini CLI / opencode, with their default paths (app and CLI; nothing is written)

@@ -1356,3 +1356,95 @@ async fn the_guard_is_asked_before_every_change() {
     );
     client.cancel().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_cli_uses_the_apps_session_through_remote() {
+    use serialbot_core::transport::serial::SerialConfig;
+    use serialbot_mcp::remote::Remote;
+
+    let h = Harness::start().await;
+    h.manager
+        .open(&SerialConfig::new("mock0", 115_200), Some("board".into()))
+        .unwrap();
+    h.manager
+        .open(&SerialConfig::new("mock1", 115_200), None)
+        .unwrap()
+        .close();
+    let device = h.device("mock0");
+    let urls = vec!["http://127.0.0.1:1/mcp".to_owned(), h.url()];
+    // Inside the runtime, as `tui --mcp` would be: Remote waits on threads.
+    let remote = Arc::new(Remote::connect(&urls, TOKEN).unwrap());
+    assert!(Remote::connect(&urls[..1], TOKEN).is_err());
+    assert!(
+        remote
+            .find("nope")
+            .unwrap_err()
+            .contains("it has mock0, mock1")
+    );
+    assert!(remote.find("mock1").unwrap_err().contains("not open"));
+    assert_eq!(remote.find("board").unwrap(), remote.find("mock0").unwrap());
+    assert!(remote.call("io.read", json!([])).is_err());
+    assert!(
+        remote
+            .call("session.close", json!({"session": "nope"}))
+            .is_err()
+    );
+
+    // Before the CLI opens it, what came earlier is not read back.
+    device.send(b"old\n");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    tokio::task::spawn_blocking(move || {
+        let from = Arc::clone(&remote);
+        let cli = SessionManager::new(
+            Box::new(move |c: &SerialConfig| from.open(&c.path)),
+            Arc::new(SystemClock),
+            SessionOptions::default(),
+        );
+        let session = cli.open(&SerialConfig::new("board", 9600), None).unwrap();
+        assert_eq!(
+            session.info().kind,
+            serialbot_core::transport::TransportKind::App
+        );
+        let pattern = regex::bytes::Regex::new("OK").unwrap();
+        let reply = std::thread::spawn({
+            let device = device.clone();
+            move || {
+                let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                let mut written = Vec::new();
+                while written.is_empty() && std::time::Instant::now() < deadline {
+                    written = device.take_written();
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                device.send(b"OK\r\n");
+                written
+            }
+        });
+        let found = session
+            .send_and_expect(b"AT\r", &pattern, Duration::from_secs(5), 1024)
+            .unwrap();
+        assert_eq!(reply.join().unwrap(), b"AT\r");
+        assert!(found.is_some());
+        let seen = session.read(serialbot_core::Cursor(0), 1 << 16).unwrap();
+        let rx: Vec<u8> = seen
+            .entries
+            .iter()
+            .filter_map(|e| match &e.kind {
+                serialbot_core::EntryKind::Data {
+                    direction: serialbot_core::Direction::Rx,
+                    bytes,
+                } => Some(bytes.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        assert_eq!(rx, b"OK\r\n", "only what came after opening");
+        session.set_dtr(false).unwrap();
+        session.set_rts(true).unwrap();
+        assert!(session.line_states().is_ok());
+        session.send_break(Duration::from_millis(10)).unwrap();
+        session.set_baud_rate(57_600).unwrap();
+        cli.close_all();
+    })
+    .await
+    .unwrap();
+}
