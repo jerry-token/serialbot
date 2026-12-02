@@ -456,5 +456,8 @@ fn protocol_files_move_to_documents_once() {
     let empty = root.path().join("empty");
     let fresh = custom::folder_in(Some(&empty), &root.path().join("none"));
     assert!(!fresh.exists());
-    assert!(custom::folder(&config).ends_with("protocols"));
+    // Only Windows moves it to Documents (not tried here: that is the real one).
+    if !cfg!(windows) {
+        assert_eq!(custom::folder(&config), old);
+    }
 }

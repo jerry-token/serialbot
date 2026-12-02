@@ -25,6 +25,7 @@ fn env(f: &Fixture, color: bool, lang: Lang) -> Env {
         lang,
         list_ports: Arc::new(move || Ok(ports.clone())),
         config_dir: Some(f.config_dir.clone()),
+        protocols_dir: Some(f.config_dir.join("protocols")),
     }
 }
 

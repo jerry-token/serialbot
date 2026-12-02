@@ -64,6 +64,9 @@ pub struct Context<'a> {
     pub interactive: bool,
     /// Where `cli.json` lives; `None` without a config directory.
     pub config_dir: Option<std::path::PathBuf>,
+    /// The protocols folder shared with the app
+    /// ([`serialbot_decode::custom::folder`]); `None` without one.
+    pub protocols_dir: Option<std::path::PathBuf>,
     /// The user's config and home directories, where MCP clients keep
     /// their settings (`mcp config` shows them); `None` if the system has none.
     pub client_dirs: Option<serialbot_mcp::clients::Dirs>,
@@ -117,10 +120,7 @@ where
         ctx.lang,
         cli.color.enabled(ctx.out_is_terminal, ctx.no_color),
     );
-    let protocols = ctx
-        .config_dir
-        .as_deref()
-        .map(serialbot_decode::custom::folder);
+    let protocols = ctx.protocols_dir.clone();
     let result = match &cli.command {
         Command::Ports(a) => commands::ports::run(a, &*ctx.list_ports, &mut out),
         Command::Completions(a) => {
@@ -143,6 +143,7 @@ where
                 interrupted: &ctx.interrupted,
                 interactive: ctx.interactive,
                 config_dir: ctx.config_dir.as_deref(),
+                protocols_dir: ctx.protocols_dir.as_deref(),
                 client_dirs: ctx.client_dirs.as_ref(),
             };
             run_mcp(&m.command, &env, stdin, &mut out)
@@ -168,6 +169,7 @@ where
                 lang: ctx.lang,
                 list_ports: Arc::clone(&ctx.list_ports),
                 config_dir: ctx.config_dir.clone(),
+                protocols_dir: ctx.protocols_dir.clone(),
             };
             commands::tui::run(a, &ctx.manager, &env, &mut out)
         }
@@ -215,6 +217,7 @@ struct McpEnv<'a> {
     interrupted: &'a Arc<AtomicBool>,
     interactive: bool,
     config_dir: Option<&'a std::path::Path>,
+    protocols_dir: Option<&'a std::path::Path>,
     client_dirs: Option<&'a serialbot_mcp::clients::Dirs>,
 }
 
@@ -234,6 +237,7 @@ fn run_mcp(
                 stdin: stdin.unwrap_or_else(|| Box::new(std::io::empty())),
                 interactive: ctx.interactive,
                 config_dir: ctx.config_dir.map(std::path::Path::to_path_buf),
+                protocols_dir: ctx.protocols_dir.map(std::path::Path::to_path_buf),
             };
             commands::mcp::serve(a, env, out)
         }
@@ -395,6 +399,7 @@ pub(crate) mod testing {
                 ))),
                 interactive: self.interactive,
                 config_dir: Some(self.config_dir.clone()),
+                protocols_dir: Some(self.config_dir.join("protocols")),
                 client_dirs: (!self.no_client_dirs).then(|| self.client_dirs()),
             };
             let code = run(

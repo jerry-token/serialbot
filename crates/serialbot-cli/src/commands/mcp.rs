@@ -98,6 +98,8 @@ pub struct Serve {
     pub interactive: bool,
     /// Where `cli.json` lives (`None`: nothing is saved).
     pub config_dir: Option<std::path::PathBuf>,
+    /// The protocols folder agents decode and build frames with.
+    pub protocols_dir: Option<std::path::PathBuf>,
 }
 
 impl std::fmt::Debug for Serve {
@@ -230,10 +232,7 @@ pub fn serve(args: &ServeArgs, env: Serve, out: &mut Output<'_>) -> Result<(), F
         listen,
         port: args.port,
         token,
-        protocols_dir: env
-            .config_dir
-            .as_deref()
-            .map(serialbot_decode::custom::folder),
+        protocols_dir: env.protocols_dir.clone(),
     })?;
     let (server, token) = (&running.server, &running.token);
     out.line(&format!("{}: {}", m.serving, server.url()));

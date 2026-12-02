@@ -75,6 +75,8 @@ pub struct McpController {
     approvals: Arc<Approvals>,
     /// Where settings are saved; `None` keeps them in memory (tests).
     settings_path: Option<PathBuf>,
+    /// The protocols folder agents decode and build frames with.
+    protocols_dir: Option<PathBuf>,
     inner: Mutex<Inner>,
     /// Told the new status whenever the server starts, stops or changes.
     on_change: Option<StatusListener>,
@@ -88,6 +90,7 @@ impl std::fmt::Debug for McpController {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("McpController")
             .field("settings_path", &self.settings_path)
+            .field("protocols_dir", &self.protocols_dir)
             .finish_non_exhaustive()
     }
 }
@@ -110,6 +113,7 @@ impl McpController {
             list_ports,
             approvals,
             settings_path,
+            protocols_dir: None,
             inner: Mutex::new(Inner {
                 settings,
                 running: None,
@@ -124,6 +128,15 @@ impl McpController {
     #[must_use]
     pub fn with_listener(mut self, listener: StatusListener) -> Self {
         self.on_change = Some(listener);
+        self
+    }
+
+    /// Lets agents use the protocol files in `dir` (`io.read` with
+    /// `decode`, `io.write` with `frame`); without it only the built-in
+    /// decoders and templates.
+    #[must_use]
+    pub fn with_protocols_dir(mut self, dir: PathBuf) -> Self {
+        self.protocols_dir = Some(dir);
         self
     }
 
@@ -240,13 +253,8 @@ impl McpController {
         let guard: Arc<dyn serialbot_mcp::guard::Guard> = Arc::clone(&self.approvals) as _;
         let mut tools = SerialTools::new(Arc::clone(&self.manager), Arc::clone(&self.list_ports))
             .with_guard(guard);
-        // The protocols folder goes with the settings folder mcp.json is in.
-        if let Some(dir) = self
-            .settings_path
-            .as_deref()
-            .and_then(std::path::Path::parent)
-        {
-            tools = tools.with_protocols_dir(serialbot_decode::custom::folder(dir));
+        if let Some(dir) = &self.protocols_dir {
+            tools = tools.with_protocols_dir(dir.clone());
         }
         let settings = &inner.settings;
         match RunningServer::start(
@@ -428,7 +436,10 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn starts_serves_and_stops() {
-        let c = controller(None);
+        let shown = format!("{:?}", controller(None));
+        assert!(shown.contains("protocols_dir: None"), "{shown}");
+        let c = controller(None).with_protocols_dir(PathBuf::from("my-protocols"));
+        assert!(format!("{c:?}").contains("my-protocols"));
         let status = c.start_if_enabled().await;
         assert!(!status.running, "disabled by default");
         assert_eq!(status.url, None);

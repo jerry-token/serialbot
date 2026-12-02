@@ -53,6 +53,8 @@ pub struct Env {
     pub list_ports: Arc<PortLister>,
     /// Where `cli.json` lives (the MCP token).
     pub config_dir: Option<std::path::PathBuf>,
+    /// The protocols folder agents decode and build frames with.
+    pub protocols_dir: Option<std::path::PathBuf>,
 }
 
 impl std::fmt::Debug for Env {
@@ -131,10 +133,7 @@ pub fn prepare(args: &TuiArgs, manager: &Arc<SessionManager>, env: &Env) -> Resu
                     listen: Listen::Local,
                     port: args.mcp_port,
                     token,
-                    protocols_dir: env
-                        .config_dir
-                        .as_deref()
-                        .map(serialbot_decode::custom::folder),
+                    protocols_dir: env.protocols_dir.clone(),
                 })
             });
         match started {
