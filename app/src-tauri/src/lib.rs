@@ -16,6 +16,7 @@
 
 pub mod cli;
 pub mod commands;
+pub mod fonts;
 pub mod frames;
 pub mod links;
 pub mod mcp;
@@ -271,6 +272,11 @@ mod ipc {
         lang: String,
     ) -> Result<Vec<serialbot_decode::Frame>, String> {
         state.preview_protocol(&text, &hex, &lang)
+    }
+
+    #[tauri::command(async)]
+    pub(crate) fn system_fonts() -> crate::fonts::FontList {
+        crate::fonts::system()
     }
 
     #[tauri::command(async)]
@@ -613,6 +619,7 @@ pub fn run() -> Result<(), tauri::Error> {
             ipc::open_protocols_dir,
             ipc::protocol_source,
             ipc::preview_protocol,
+            ipc::system_fonts,
             ipc::protocol_templates,
             ipc::frame_form,
             ipc::build_frame,

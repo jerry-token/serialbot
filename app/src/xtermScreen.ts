@@ -42,7 +42,7 @@ function xtermTheme(theme: ScreenTheme): Record<string, string> {
 
 export function createXtermScreen(element: HTMLElement, options: ScreenOptions): Screen {
   const term = new Terminal({
-    fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, "Cascadia Mono", monospace',
+    fontFamily: options.fontFamily,
     fontSize: options.fontSize,
     theme: xtermTheme(options.theme),
     scrollback: 10_000,
@@ -65,6 +65,7 @@ export function createXtermScreen(element: HTMLElement, options: ScreenOptions):
     focus: () => term.focus(),
     setOptions: (next: ScreenOptions) => {
       term.options.fontSize = next.fontSize;
+      term.options.fontFamily = next.fontFamily;
       term.options.theme = xtermTheme(next.theme);
     },
     dispose: () => term.dispose(),

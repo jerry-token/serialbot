@@ -58,7 +58,7 @@ import {
 import { askFramesSession } from "./framesSession";
 import { type Lang, strings } from "./i18n";
 import { DEFAULT_LIMITS, type Line, Terminal } from "./terminal";
-import { applyAppearance, loadPrefs, resolveLanguage, savePrefs } from "./prefs";
+import { applyAppearance, loadPrefs, monoFontStack, resolveLanguage, savePrefs } from "./prefs";
 import { SettingsPanel } from "./components/SettingsPanel";
 
 /** Storage key of the DTR/RTS sequence. */
@@ -678,12 +678,14 @@ export function App({
       return next;
     });
   };
+  const loadFonts = useCallback(() => backend.systemFonts(), [backend]);
   const screenOptions = useMemo(
     () => ({
       fontSize: prefs.fontSize,
+      fontFamily: monoFontStack(prefs.fontFamily),
       theme: screenTheme ?? themeFromCss(getComputedStyle(document.documentElement)),
     }),
-    [prefs.fontSize, screenTheme],
+    [prefs.fontSize, prefs.fontFamily, screenTheme],
   );
 
   const sendData = async () => {
@@ -1412,7 +1414,12 @@ export function App({
           </div>
         ) : page === "settings" ? (
           <div className="page">
-            <SettingsPanel t={t} prefs={prefs} onChange={setPrefs} />
+            <SettingsPanel
+              t={t}
+              prefs={prefs}
+              onChange={setPrefs}
+              loadFonts={loadFonts}
+            />
           </div>
         ) : (
           <div className="page">

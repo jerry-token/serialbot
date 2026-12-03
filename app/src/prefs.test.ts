@@ -3,7 +3,10 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PREFS,
+  MONO_FONTS,
   applyAppearance,
+  cleanFontName,
+  monoFontStack,
   loadPrefs,
   normalize,
   resolveLanguage,
@@ -33,6 +36,7 @@ describe("preferences", () => {
       theme: "dark" as const,
       language: "zh" as const,
       fontSize: 15,
+      fontFamily: "JetBrains Mono",
       maxLines: 200_000,
       alwaysOnTop: true,
     };
@@ -47,6 +51,7 @@ describe("preferences", () => {
         theme: "neon",
         language: "fr",
         fontSize: 99,
+        fontFamily: 42,
         maxLines: 12.7,
         alwaysOnTop: "yes",
       }),
@@ -54,6 +59,7 @@ describe("preferences", () => {
       theme: "system",
       language: "system",
       fontSize: 24,
+      fontFamily: "",
       maxLines: 1_000,
       alwaysOnTop: false,
     });
@@ -87,5 +93,26 @@ describe("preferences", () => {
     applyAppearance(root, { ...DEFAULT_PREFS, theme: "dark", fontSize: 16 }, false);
     expect(root.dataset.theme).toBe("dark");
     expect(root.style.getPropertyValue("--log-font-size")).toBe("16px");
+    expect(root.style.getPropertyValue("--mono-font")).toBe(MONO_FONTS);
+    expect(root.style.getPropertyValue("--mono-numeric")).toBe("slashed-zero");
+    applyAppearance(root, { ...DEFAULT_PREFS, fontFamily: "Fira Code" }, false);
+    expect(root.style.getPropertyValue("--mono-font")).toBe(`"Fira Code", ${MONO_FONTS}`);
+    expect(root.style.getPropertyValue("--mono-numeric")).toBe("normal");
+  });
+
+  it("keep font names safe for CSS", () => {
+    expect(cleanFontName('  Evil"; } body { x: "y ')).toBe("Evil  body  x: y");
+    expect(cleanFontName("a\\b<c>'d")).toBe("abcd");
+    expect(cleanFontName("x".repeat(300))).toHaveLength(100);
+    expect(monoFontStack("  ")).toBe(MONO_FONTS);
+    expect(normalize({ fontFamily: " Consolas;" }).fontFamily).toBe("Consolas");
+    // The default fonts tell 0 from O on each system.
+    const fonts = MONO_FONTS.split(", ").map((f) => f.replaceAll('"', ""));
+    for (const font of ["SF Mono", "Menlo", "Cascadia Mono", "Consolas", "DejaVu Sans Mono"]) {
+      expect(fonts).toContain(font);
+    }
+    // Linux's WebKit draws ui-monospace in the proportional UI font.
+    expect(fonts).not.toContain("ui-monospace");
+    expect(fonts.at(-1)).toBe("monospace");
   });
 });

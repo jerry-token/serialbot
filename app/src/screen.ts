@@ -15,6 +15,8 @@ export interface ScreenTheme {
 
 export interface ScreenOptions {
   fontSize: number;
+  /** CSS font list, as `monoFontStack` gives it. */
+  fontFamily: string;
   theme: ScreenTheme;
 }
 
