@@ -554,6 +554,105 @@ mod tests {
         (m, present, devices)
     }
 
+    /// The control half of a mock connection that records every DTR/RTS
+    /// change asked of it.
+    struct Recording {
+        inner: Box<dyn crate::transport::TransportControl>,
+        lines: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl crate::transport::TransportControl for Recording {
+        fn write_all(&mut self, data: &[u8]) -> Result<(), TransportError> {
+            self.inner.write_all(data)
+        }
+        fn set_dtr(&mut self, level: bool) -> Result<(), TransportError> {
+            self.lines
+                .lock()
+                .unwrap()
+                .push(format!("DTR={}", u8::from(level)));
+            self.inner.set_dtr(level)
+        }
+        fn set_rts(&mut self, level: bool) -> Result<(), TransportError> {
+            self.lines
+                .lock()
+                .unwrap()
+                .push(format!("RTS={}", u8::from(level)));
+            self.inner.set_rts(level)
+        }
+        fn line_states(&mut self) -> Result<crate::transport::LineStates, TransportError> {
+            self.inner.line_states()
+        }
+        fn send_break(&mut self, duration: Duration) -> Result<(), TransportError> {
+            self.inner.send_break(duration)
+        }
+        fn set_baud_rate(&mut self, baud_rate: u32) -> Result<(), TransportError> {
+            self.inner.set_baud_rate(baud_rate)
+        }
+    }
+
+    #[test]
+    fn a_first_open_leaves_dtr_and_rts_as_the_port_has_them() {
+        let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+        let devices = Arc::new(Mutex::new(Vec::new()));
+        let (seen, sink) = (Arc::clone(&lines), Arc::clone(&devices));
+        let opener = move |c: &SerialConfig| {
+            let (mut conn, dev) = mock::connection(&c.path, Duration::from_millis(5));
+            conn.control = Box::new(Recording {
+                inner: conn.control,
+                lines: Arc::clone(&seen),
+            });
+            sink.lock().unwrap().push(dev);
+            Ok(conn)
+        };
+        let m = SessionManager::new(
+            Box::new(opener),
+            Arc::new(ManualClock::new(0)),
+            SessionOptions::default(),
+        );
+        let config = SerialConfig::new("ttyUSB0", 115_200);
+        let markers = |s: &Session| -> Vec<String> {
+            s.read(crate::Cursor(0), usize::MAX)
+                .unwrap()
+                .entries
+                .into_iter()
+                .filter_map(|e| match e.kind {
+                    crate::EntryKind::Marker { label } => Some(label),
+                    crate::EntryKind::Data { .. } => None,
+                })
+                .collect()
+        };
+
+        // Opening drives neither line: they stay as the port has them.
+        let first = m.open(&config, None).unwrap();
+        assert!(lines.lock().unwrap().is_empty());
+        assert_eq!(first.output_signals(), crate::OutputSignals::default());
+        assert!(markers(&first).is_empty());
+
+        // Levels set in one session do not carry over to the next one.
+        first.set_dtr(false).unwrap();
+        first.set_rts(true).unwrap();
+        m.close(first.id()).unwrap();
+        lines.lock().unwrap().clear();
+        let second = m.open(&config, None).unwrap();
+        assert!(
+            lines.lock().unwrap().is_empty(),
+            "a new session restores nothing"
+        );
+        assert_eq!(second.output_signals(), crate::OutputSignals::default());
+        assert!(markers(&second).is_empty());
+
+        // Only a reconnect of the same session drives them again.
+        second.set_rts(false).unwrap();
+        lines.lock().unwrap().clear();
+        unplug(&second, &devices, 1);
+        m.reconnect(second.id()).unwrap();
+        assert_eq!(*lines.lock().unwrap(), ["RTS=0"]);
+        assert_eq!(
+            markers(&second).last().map(String::as_str),
+            Some("RTS=0 restored")
+        );
+    }
+
     /// Disconnects the device opened `nth` (0-based) and waits until `s`
     /// notices.
     fn unplug(s: &Session, devices: &Mutex<Vec<MockDevice>>, nth: usize) {
