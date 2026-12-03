@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Jerry. SerialBot: https://github.com/jerry-token/serialbot
 import { useEffect, useState } from "react";
+import type { FontList } from "../api";
 import type { Strings } from "../i18n";
 import {
   FONT_SIZE_RANGE,
   MAX_LINES_RANGE,
+  monoFontStack,
   normalize,
   type Language,
   type Preferences,
@@ -15,7 +17,12 @@ interface Props {
   t: Strings;
   prefs: Preferences;
   onChange: (prefs: Preferences) => void;
+  /** The installed fonts; read when the panel opens. */
+  loadFonts: () => Promise<FontList>;
 }
+
+/** Characters that look alike in some fonts, shown in the chosen one. */
+const FONT_SAMPLE = "0O 1lI i| 5S 8B {} 0x3F 01 AB";
 
 const THEMES: Theme[] = ["system", "light", "dark"];
 /** Languages are named in themselves, so anyone can find their own. */
@@ -29,7 +36,22 @@ const LANGUAGES: Array<[Language, string | null]> = [
  * App preferences. Choices apply at once; the number fields apply when
  * they lose focus or Enter is pressed, clamped to their range.
  */
-export function SettingsPanel({ t, prefs, onChange }: Props) {
+export function SettingsPanel({ t, prefs, onChange, loadFonts }: Props) {
+  const [fonts, setFonts] = useState<FontList | null>(null);
+  useEffect(() => {
+    let gone = false;
+    loadFonts().then(
+      (list) => !gone && setFonts(list),
+      // Without the list, the default and the chosen font are still offered.
+      () => !gone && setFonts({ monospace: [], other: [] }),
+    );
+    return () => {
+      gone = true;
+    };
+  }, [loadFonts]);
+  const chosen = prefs.fontFamily;
+  const installed =
+    !chosen || fonts === null || fonts.monospace.includes(chosen) || fonts.other.includes(chosen);
   const [fontSize, setFontSize] = useState(String(prefs.fontSize));
   const [maxLines, setMaxLines] = useState(String(prefs.maxLines));
   useEffect(() => setFontSize(String(prefs.fontSize)), [prefs.fontSize]);
@@ -94,6 +116,47 @@ export function SettingsPanel({ t, prefs, onChange }: Props) {
           ))}
         </select>
       </label>
+      <label>
+        {t.logFont}
+        <select
+          aria-label={t.logFont}
+          value={chosen}
+          onChange={(e) => apply({ fontFamily: e.target.value })}
+        >
+          <option value="">{t.logFontDefault}</option>
+          {!installed && <option value={chosen}>{t.logFontMissing(chosen)}</option>}
+          {fonts && fonts.monospace.length > 0 && (
+            <optgroup label={t.logFontsMonospace}>
+              {fonts.monospace.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {fonts && fonts.other.length > 0 && (
+            <optgroup label={t.logFontsOther}>
+              {fonts.other.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+      </label>
+      <p
+        className="font-sample"
+        aria-label={t.logFontSample}
+        style={{
+          fontFamily: monoFontStack(chosen),
+          fontSize: `${prefs.fontSize + 2}px`,
+          fontVariantNumeric: chosen ? "normal" : "slashed-zero",
+        }}
+      >
+        {FONT_SAMPLE}
+      </p>
+      <p className="muted">{t.logFontHint}</p>
       {numberField(t.logFontSize, fontSize, setFontSize, "fontSize", FONT_SIZE_RANGE)}
       {numberField(t.logLines, maxLines, setMaxLines, "maxLines", MAX_LINES_RANGE)}
       <p className="muted">{t.logLinesHint}</p>

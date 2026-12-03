@@ -385,6 +385,15 @@ class FakeBackend implements Backend {
 
   builds: Array<[string, Record<string, string>, string]> = [];
 
+  fontLoads = 0;
+  fontsFail = false;
+
+  async systemFonts() {
+    this.fontLoads += 1;
+    if (this.fontsFail) throw "no fonts";
+    return { monospace: ["Cascadia Mono", "Consolas"], other: ["Arial"] };
+  }
+
   async protocolTemplates(lang: string) {
     return [
       { id: "example", name: lang === "zh" ? "示例" : "The example", text: 'name = "Example"\n', sample: [["cmd", "Temperature"], ["temp", "23.1"]] as [string, string][] },
@@ -2959,8 +2968,10 @@ describe("Terminal mode", () => {
     const font = screen.getByLabelText("Log font size (px)");
     await user.clear(font);
     await user.type(font, "16{Enter}");
+    await user.selectOptions(await screen.findByLabelText("Log font"), "Consolas");
     await user.click(screen.getByRole("button", { name: "Terminal" }));
     expect(FakeScreen.last!.options.fontSize).toBe(16);
+    expect(FakeScreen.last!.options.fontFamily).toMatch(/^"Consolas", /);
 
     // Off again: the screen goes away and the log is back.
     await user.click(ttyToggle());
@@ -2986,7 +2997,11 @@ describe("Terminal mode", () => {
     await user.click(ttyToggle());
     // Switched off before it loaded: the late screen is thrown away.
     await user.click(ttyToggle());
-    const late = new FakeScreen({ fontSize: 12, theme: themeFromCss(document.body.style) });
+    const late = new FakeScreen({
+      fontSize: 12,
+      fontFamily: "monospace",
+      theme: themeFromCss(document.body.style),
+    });
     await act(async () => finish(late));
     expect(late.disposed).toBe(true);
 
@@ -3054,11 +3069,55 @@ describe("Settings page", () => {
       theme: "light",
       language: "system",
       fontSize: 24,
+      fontFamily: "",
       maxLines: 1000,
       alwaysOnTop: true,
     });
     await user.selectOptions(panel.getByLabelText("Theme"), "system");
     expect(document.documentElement.dataset.theme).toBe("light");
+  });
+
+  it("lists the installed fonts and shows a sample in the chosen one", async () => {
+    const { backend, user, storage } = setup();
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    const panel = within(screen.getByRole("region", { name: "Settings" }));
+    const font = panel.getByLabelText("Log font");
+    expect(font).toHaveValue("");
+    expect(panel.getByRole("option", { name: "Default (tells 0 from O and 1 from l)" })).toBeInTheDocument();
+    const mono = await panel.findByRole("group", { name: "Monospaced fonts" });
+    expect(within(mono).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Cascadia Mono",
+      "Consolas",
+    ]);
+    expect(within(panel.getByRole("group", { name: "Other fonts" })).getByRole("option")).toHaveTextContent(
+      "Arial",
+    );
+    const sample = panel.getByLabelText("Sample in the chosen font");
+    expect(sample).toHaveTextContent("0O 1lI");
+    expect(sample.style.fontVariantNumeric).toBe("slashed-zero");
+
+    await user.selectOptions(font, "Arial");
+    expect(sample.style.fontFamily).toMatch(/^"?Arial"?, /);
+    expect(sample.style.fontVariantNumeric).toBe("normal");
+    expect(document.documentElement.style.getPropertyValue("--mono-font")).toMatch(/^"Arial", /);
+    expect(JSON.parse(storage.getItem("serialbot.preferences") ?? "{}").fontFamily).toBe("Arial");
+    // The list is read once per visit, not on every change.
+    expect(backend.fontLoads).toBe(1);
+    await user.selectOptions(font, "");
+    expect(document.documentElement.style.getPropertyValue("--mono-numeric")).toBe("slashed-zero");
+  });
+
+  it("keeps a chosen font that is no longer installed, and works without the list", async () => {
+    const storage = memoryStorage();
+    storage.setItem("serialbot.preferences", JSON.stringify({ fontFamily: "Gone Mono" }));
+    const backend = new FakeBackend();
+    backend.fontsFail = true;
+    const { user } = setup(backend, undefined, storage);
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    const font = screen.getByLabelText("Log font");
+    expect(await screen.findByRole("option", { name: "Gone Mono (not installed)" })).toBeInTheDocument();
+    expect(font).toHaveValue("Gone Mono");
+    expect(screen.queryByRole("group", { name: "Monospaced fonts" })).toBeNull();
   });
 
   it("starts with the stored preferences and reports window errors", async () => {

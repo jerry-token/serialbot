@@ -176,6 +176,13 @@ export interface ProtocolSource {
 }
 
 /** A description to start a protocol from. */
+/** Font families by name (`system_fonts`). */
+export interface FontList {
+  /** Families with a monospaced face; they keep HEX columns lined up. */
+  monospace: string[];
+  other: string[];
+}
+
 export interface ProtocolTemplate {
   id: string;
   /** What it is, in the asked language. */
@@ -388,6 +395,8 @@ export interface Backend {
   saveProtocol(name: string, text: string): Promise<string>;
   /** Descriptions to start a protocol from, named in `lang`. */
   protocolTemplates(lang: "en" | "zh"): Promise<ProtocolTemplate[]>;
+  /** The font families installed on this computer, monospaced ones apart. */
+  systemFonts(): Promise<FontList>;
   /** The inputs for building frames of a description, or its mistake. */
   frameForm(text: string): Promise<FormField[]>;
   /** A frame built from field values, or the first value that does not fit. */
@@ -532,6 +541,7 @@ export const tauriBackend: Backend = {
   openProtocolsDir: () => invoke("open_protocols_dir"),
   protocolSource: (id) => invoke("protocol_source", { id }),
   previewProtocol: (text, hex, lang) => invoke("preview_protocol", { text, hex, lang }),
+  systemFonts: () => invoke("system_fonts"),
   saveProtocol: (name, text) => invoke("save_protocol", { name, text }),
   protocolTemplates: (lang) => invoke("protocol_templates", { lang }),
   frameForm: (text) => invoke("frame_form", { text }),

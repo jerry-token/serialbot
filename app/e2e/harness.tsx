@@ -142,6 +142,11 @@ const fake: Record<string, unknown> = {
   }),
   previewProtocol: async () => frames.slice(0, 6),
   saveProtocol: async (name: string) => `user:${name}`,
+  // Font names as long as some real ones.
+  systemFonts: async () => ({
+    monospace: ["Cascadia Mono", "Noto Sans Mono CJK SC Regular Extra Long Family Name", "Consolas"],
+    other: ["Arial", "Microsoft YaHei UI"],
+  }),
   // The frame builder: a long template name and many fields.
   protocolTemplates: async () => [
     {
