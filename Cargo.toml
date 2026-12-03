@@ -6,6 +6,7 @@ members = [
     "crates/serialbot-decode",
     "crates/serialbot-jobs",
     "crates/serialbot-mcp",
+    "crates/serialbot-sys",
     "app/src-tauri",
     "xtask",
 ]
@@ -31,6 +32,7 @@ serialbot-core = { path = "crates/serialbot-core" }
 serialbot-decode = { path = "crates/serialbot-decode" }
 serialbot-jobs = { path = "crates/serialbot-jobs" }
 serialbot-mcp = { path = "crates/serialbot-mcp" }
+serialbot-sys = { path = "crates/serialbot-sys" }
 rmcp = { version = "3.10", default-features = false }
 axum = { version = "0.8", default-features = false }
 tokio = "1.54"

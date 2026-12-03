@@ -183,7 +183,7 @@ Get the file for your system from [Releases](https://github.com/jerry-token/seri
 > Keep flow control at "None" unless your board wires CTS. With RTS/CTS on and CTS inactive, nothing gets sent.
 
 > [!TIP]
-> SerialBot reads serial ports at a raised priority, so the system's small buffers do not overflow at high baud rates such as 2 Mbit/s, and the status bar says so. On Linux, real-time priority needs permission: add the line `@dialout - rtprio 40` to `/etc/security/limits.conf`, then log in again.
+> SerialBot reads serial ports at a raised priority, so the system's small buffers do not overflow at high baud rates such as 2 Mbit/s, and the status bar says so. On Windows it also asks the driver for a receive buffer of about five seconds. On Linux, real-time priority needs permission: add the line `@dialout - rtprio 40` to `/etc/security/limits.conf`, then log in again.
 
 ## 🤖 Let AI agents use your ports (MCP)
 

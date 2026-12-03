@@ -3904,6 +3904,7 @@ dependencies = [
  "encoding_rs",
  "proptest",
  "regex",
+ "serialbot-sys",
  "serialport",
  "thiserror 2.0.21",
  "thread-priority",
@@ -3948,6 +3949,13 @@ dependencies = [
  "tokio",
  "tokio-util",
  "toml_edit 0.25.19+spec-1.1.0",
+]
+
+[[package]]
+name = "serialbot-sys"
+version = "0.3.0"
+dependencies = [
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
