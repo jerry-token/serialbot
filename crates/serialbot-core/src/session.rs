@@ -1500,7 +1500,13 @@ mod reader_tests {
         // The thread writing the log keeps the normal policy.
         #[cfg(target_os = "linux")]
         {
-            assert_eq!(linux_policy("serialbot-log-s8"), Some(0));
+            // The reader starts it; wait for it to show up.
+            let mut log = linux_policy("serialbot-log-s8");
+            while log.is_none() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+                log = linux_policy("serialbot-log-s8");
+            }
+            assert_eq!(log, Some(0));
             if expected == ReadPriority::Realtime {
                 assert_eq!(linux_policy("serialbot-rx-s8"), Some(1));
             }
