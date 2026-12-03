@@ -1441,6 +1441,12 @@ export function App({
             {active ? `${active.port} · ` : ""}
             {statusText}
           </span>
+          {active?.state === "open" &&
+            (active.readPriority === "high" || active.readPriority === "realtime") && (
+              <span className="muted read-priority" title={t.readPriorityHint}>
+                {t.readPriority[active.readPriority]}
+              </span>
+            )}
           {active && (active.state === "disconnected" || active.state === "failed") && (
             <button
               type="button"

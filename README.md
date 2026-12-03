@@ -182,6 +182,9 @@ Get the file for your system from [Releases](https://github.com/jerry-token/seri
 > [!TIP]
 > Keep flow control at "None" unless your board wires CTS. With RTS/CTS on and CTS inactive, nothing gets sent.
 
+> [!TIP]
+> SerialBot reads serial ports at a raised priority, so the system's small buffers do not overflow at high baud rates such as 2 Mbit/s, and the status bar says so. On Linux, real-time priority needs permission: add the line `@dialout - rtprio 40` to `/etc/security/limits.conf`, then log in again.
+
 ## 🤖 Let AI agents use your ports (MCP)
 
 1. Open **AI** on the left and tick **Enable MCP server**. It listens on `127.0.0.1` only and requires a token. To let agents on other computers in your network use it, set **Reachable from** to *The local network too*; the AI page then shows the address and command for those computers. Use that only on networks you trust: HTTP is not encrypted, and the token is the only protection.

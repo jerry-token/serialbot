@@ -16,6 +16,7 @@ thiserror.workspace = true
 regex.workspace = true
 serialport.workspace = true
 encoding_rs.workspace = true
+thread-priority = "3"
 
 [dev-dependencies]
 proptest.workspace = true

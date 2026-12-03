@@ -364,6 +364,10 @@ pub(crate) struct SessionOut {
     /// Whether the user lets AI agents use this session; tools refuse it
     /// otherwise.
     pub ai_access: bool,
+    /// How the port is read: "realtime" or "high" (a raised thread
+    /// priority, so the OS's small buffers do not overflow at high baud
+    /// rates) or "normal".
+    pub read_priority: String,
 }
 
 impl From<SessionSummary> for SessionOut {
@@ -391,6 +395,7 @@ impl From<SessionSummary> for SessionOut {
             state: state.into(),
             error,
             ai_access: s.ai_access,
+            read_priority: s.read_priority.as_str().to_owned(),
         }
     }
 }
