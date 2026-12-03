@@ -3,12 +3,8 @@
 
 ### New in this release / 本版新增
 
-- **No lost data in long high-speed runs / 高速压测不再丢数据**: serial ports are read at a raised priority (real-time on Linux where allowed), and on Windows the driver gets a receive buffer of about five seconds. The status bar shows the priority.
-  串口以更高的优先级读取（Linux 允许时为实时优先级），Windows 上驱动的接收缓冲区加大到约 5 秒的数据量。状态栏会显示当前的优先级。
-- **Sending waits out flow control / 发送能等过流控暂停**: a send no longer fails when the port pauses for more than 20 ms (a slow device, CTS low, XOFF); it fails only after 2 s without progress.
-  串口暂停超过 20 ms（对端慢、CTS 无效、XOFF）时，发送不再中途失败；只有连续 2 秒发不出去才报错。
-- **Log font / 日志字体**: Settings lets you pick any installed font, with a sample line. The default tells 0 from O and 1 from l, and on Linux the log is now really monospaced.
-  设置里可以选任意已安装的字体，并显示示例。默认字体能区分 0 和 O、1 和 l；Linux 上的日志现在也确实是等宽字体了。
+- **DTR/RTS kept across reconnects / 重连后保持 DTR/RTS**: after a reconnect (automatic or manual), the levels you last set are driven again, so a board held in reset or boot mode stays there; the log shows `DTR=… RTS=… restored`. A first connection still leaves both lines as the port has them.
+  重连（自动或手动）后，会重新输出你最后设置的 DTR/RTS 电平，保持复位或下载模式的板子不会因此改变状态，日志里会显示 `DTR=… RTS=… restored`。第一次连接仍然保持串口原有的电平，不做改动。
 
 ### Downloads / 下载
 
