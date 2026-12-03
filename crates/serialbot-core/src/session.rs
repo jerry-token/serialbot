@@ -490,7 +490,10 @@ impl Session {
     /// a driver error), keeping the session id, alias and log, so cursors
     /// held by the UI and agents stay valid.
     ///
-    /// A `reconnected` marker is logged, and DTR/RTS become unknown again.
+    /// A `reconnected` marker is logged. DTR and RTS are driven again to
+    /// the levels last set, so a board held in reset or boot mode by them
+    /// stays there (see `restore_outputs`); lines never set keep the port's
+    /// default.
     /// Fails with [`SessionError::NotOpen`] unless the session is
     /// disconnected or failed; a closed session stays closed.
     pub fn reattach(&self, connection: Connection) -> Result<(), SessionError> {
@@ -504,8 +507,9 @@ impl Session {
             // session); a panicked one has nothing left to clean up.
             let _ = old.join();
         }
+        let kept = std::mem::take(&mut *lock(&self.outputs));
+        let manual_rts = connection.info.capabilities.manual_rts;
         *lock(&self.control) = connection.control;
-        *lock(&self.outputs) = OutputSignals::default();
         // Reopen before the new reader runs: a reader that fails at once
         // must find the session open, or its end would be lost.
         if !self.shared.reopen() {
@@ -513,6 +517,7 @@ impl Session {
             return Err(SessionError::NotOpen(self.state()));
         }
         self.mark("reconnected");
+        self.restore_outputs(kept, manual_rts);
         let thread_shared = Arc::clone(&self.shared);
         let chunk = self.read_chunk;
         let source = connection.reader;
@@ -531,6 +536,36 @@ impl Session {
                 self.shared.finish(SessionState::Failed(e.to_string()));
                 Err(e.into())
             }
+        }
+    }
+
+    /// Drives DTR and RTS again to the levels the user last set (`kept`) on
+    /// a new connection, so a board held in reset or boot mode by them stays
+    /// there across a reconnect. Lines never set are left to the port's
+    /// default; RTS is left to hardware flow control when it owns RTS
+    /// (`manual_rts` false); a line the port cannot drive is skipped. What
+    /// was driven is remembered and logged as one `… restored` marker.
+    fn restore_outputs(&self, kept: OutputSignals, manual_rts: bool) {
+        let mut now = OutputSignals::default();
+        let mut restored = Vec::new();
+        let mut control = lock(&self.control);
+        if let Some(level) = kept.dtr
+            && control.set_dtr(level).is_ok()
+        {
+            now.dtr = Some(level);
+            restored.push(format!("DTR={}", u8::from(level)));
+        }
+        if let Some(level) = kept.rts
+            && manual_rts
+            && control.set_rts(level).is_ok()
+        {
+            now.rts = Some(level);
+            restored.push(format!("RTS={}", u8::from(level)));
+        }
+        drop(control);
+        *lock(&self.outputs) = now;
+        if !restored.is_empty() {
+            self.mark(&format!("{} restored", restored.join(" ")));
         }
     }
 
@@ -1208,6 +1243,7 @@ mod tests {
     fn reattach_continues_a_disconnected_session() {
         let (s, d, _c) = session();
         s.set_dtr(true).unwrap();
+        s.set_rts(false).unwrap();
         d.send(b"before");
         d.disconnect();
         while s.state() == SessionState::Open {
@@ -1215,15 +1251,29 @@ mod tests {
         }
         let before = s.end();
         let (conn, d2) = mock::connection("mock0", T);
+        assert!(!d2.dtr());
         s.reattach(conn).unwrap();
         assert_eq!(s.state(), SessionState::Open);
+        // The lines the user set are driven again on the new connection.
         assert_eq!(
             s.output_signals(),
-            OutputSignals::default(),
-            "levels unknown again"
+            OutputSignals {
+                dtr: Some(true),
+                rts: Some(false)
+            }
         );
-        let marker = s.read(before, usize::MAX).unwrap().entries;
-        assert!(matches!(&marker[0].kind, EntryKind::Marker { label } if label == "reconnected"));
+        assert!(d2.dtr() && !d2.rts());
+        let markers: Vec<String> = s
+            .read(before, usize::MAX)
+            .unwrap()
+            .entries
+            .into_iter()
+            .filter_map(|e| match e.kind {
+                EntryKind::Marker { label } => Some(label),
+                EntryKind::Data { .. } => None,
+            })
+            .collect();
+        assert_eq!(markers, ["reconnected", "DTR=1 RTS=0 restored"]);
         d2.send(b"after");
         let m = s
             .wait_for(&re("after"), Cursor(0), Duration::from_secs(5), WIN)
@@ -1232,6 +1282,53 @@ mod tests {
         s.write(b"hi").unwrap();
         assert_eq!(d2.take_written(), b"hi");
         assert!(rx_bytes(&s).starts_with(b"before"), "the history is kept");
+    }
+
+    #[test]
+    fn reattach_restores_only_the_lines_that_were_set() {
+        let (s, d, _c) = session();
+        d.disconnect();
+        while s.state() == SessionState::Open {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let before = s.end();
+        let (conn, d2) = mock::connection("mock0", T);
+        s.reattach(conn).unwrap();
+        assert_eq!(s.output_signals(), OutputSignals::default());
+        assert!(!d2.dtr() && !d2.rts());
+        let entries = s.read(before, usize::MAX).unwrap().entries;
+        assert_eq!(entries.len(), 1, "only `reconnected`, nothing restored");
+
+        // With hardware flow control on the new connection, RTS is its own.
+        s.set_dtr(false).unwrap();
+        s.set_rts(true).unwrap();
+        d2.disconnect();
+        while s.state() == SessionState::Open {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let before = s.end();
+        let (mut conn, d3) = mock::connection("mock0", T);
+        conn.info.capabilities.manual_rts = false;
+        s.reattach(conn).unwrap();
+        assert!(!d3.dtr() && !d3.rts());
+        assert_eq!(
+            s.output_signals(),
+            OutputSignals {
+                dtr: Some(false),
+                rts: None
+            }
+        );
+        let labels: Vec<String> = s
+            .read(before, usize::MAX)
+            .unwrap()
+            .entries
+            .into_iter()
+            .filter_map(|e| match e.kind {
+                EntryKind::Marker { label } => Some(label),
+                EntryKind::Data { .. } => None,
+            })
+            .collect();
+        assert_eq!(labels, ["reconnected", "DTR=0 restored"]);
     }
 
     #[test]
