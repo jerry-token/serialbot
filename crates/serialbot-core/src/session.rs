@@ -660,12 +660,6 @@ fn read_loop(
     raise: bool,
     id: SessionId,
 ) {
-    let priority = if raise {
-        raise_current_thread()
-    } else {
-        ReadPriority::Normal
-    };
-    shared.priority.store(priority.to_u8(), Ordering::SeqCst);
     let (tx, rx) = std::sync::mpsc::channel::<Received>();
     let log_shared = Arc::clone(shared);
     let logger = std::thread::Builder::new()
@@ -676,6 +670,13 @@ fn read_loop(
             }
         })
         .ok();
+    // Raised only now: threads started from a raised one would inherit it.
+    let priority = if raise {
+        raise_current_thread()
+    } else {
+        ReadPriority::Normal
+    };
+    shared.priority.store(priority.to_u8(), Ordering::SeqCst);
     let hand_on = |received: Received| {
         if logger.is_some() {
             // The log thread only stops once this sender is gone.
@@ -1496,7 +1497,36 @@ mod reader_tests {
         }
         // Whatever this machine grants a thread, the reader got it too.
         assert_eq!(s.read_priority(), expected);
+        // The thread writing the log keeps the normal policy.
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(linux_policy("serialbot-log-s8"), Some(0));
+            if expected == ReadPriority::Realtime {
+                assert_eq!(linux_policy("serialbot-rx-s8"), Some(1));
+            }
+        }
         s.close();
+    }
+
+    /// The scheduling policy (0 is `SCHED_OTHER`, 1 `SCHED_FIFO`) of this
+    /// process's thread called `name`, from `/proc`.
+    #[cfg(target_os = "linux")]
+    fn linux_policy(name: &str) -> Option<u32> {
+        // `comm` holds at most 15 bytes of the name.
+        let short = &name[..name.len().min(15)];
+        std::fs::read_dir("/proc/self/task")
+            .ok()?
+            .flatten()
+            .find_map(|task| {
+                let comm = std::fs::read_to_string(task.path().join("comm")).ok()?;
+                if comm.trim() != short {
+                    return None;
+                }
+                let stat = std::fs::read_to_string(task.path().join("stat")).ok()?;
+                // Fields after the parenthesised name; the policy is field 41.
+                let rest = &stat[stat.rfind(')')? + 2..];
+                rest.split(' ').nth(38)?.parse().ok()
+            })
     }
 
     #[test]
