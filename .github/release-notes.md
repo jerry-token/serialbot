@@ -3,14 +3,12 @@
 
 ### New in this release / 本版新增
 
-- **Build frames in the terminal / 命令行组帧**: `/frame` in `serialbot-cli open` and `tui` builds a frame from field values and sends it.
-  在 `serialbot-cli open` 和 `tui` 里用 `/frame` 按字段值组帧并发送。
-- **Use the app's ports from the terminal / 命令行使用 App 的串口**: `serialbot-cli monitor app:COM3` works with a port the app has open, through its MCP server.
-  `serialbot-cli monitor app:COM3` 可以通过 App 的 MCP 服务，使用 App 已打开的串口。
-- **Frame builder / 组帧窗口**: it now sits above the frames, so replies show as they arrive.
-  组帧面板移到帧列表上方，发送后能直接看到回复。
-- **Fixes / 修复**: the frame builder now shows the right byte count after sending. The Microsoft Store version now keeps protocol files in `Documents\SerialBot\protocols`, where `serialbot-cli` finds them too.
-  组帧发送后显示的字节数已改正。微软商店版的协议文件改放在 `文档\SerialBot\protocols`，命令行版也能找到。
+- **No lost data in long high-speed runs / 高速压测不再丢数据**: serial ports are read at a raised priority (real-time on Linux where allowed), and on Windows the driver gets a receive buffer of about five seconds. The status bar shows the priority.
+  串口以更高的优先级读取（Linux 允许时为实时优先级），Windows 上驱动的接收缓冲区加大到约 5 秒的数据量。状态栏会显示当前的优先级。
+- **Sending waits out flow control / 发送能等过流控暂停**: a send no longer fails when the port pauses for more than 20 ms (a slow device, CTS low, XOFF); it fails only after 2 s without progress.
+  串口暂停超过 20 ms（对端慢、CTS 无效、XOFF）时，发送不再中途失败；只有连续 2 秒发不出去才报错。
+- **Log font / 日志字体**: Settings lets you pick any installed font, with a sample line. The default tells 0 from O and 1 from l, and on Linux the log is now really monospaced.
+  设置里可以选任意已安装的字体，并显示示例。默认字体能区分 0 和 O、1 和 l；Linux 上的日志现在也确实是等宽字体了。
 
 ### Downloads / 下载
 
