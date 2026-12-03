@@ -79,6 +79,8 @@ pub struct SessionSummary {
     /// Whether its port was handed back on request (see
     /// [`SessionManager::release`]); it waits for a manual reopen.
     pub released: bool,
+    /// How its reader thread is scheduled (see [`crate::priority`]).
+    pub read_priority: crate::priority::ReadPriority,
 }
 
 /// Owns all sessions of the process.
@@ -389,6 +391,7 @@ impl SessionManager {
                 auto_reconnect: reg.auto.contains(&s.id()),
                 ai_access: !reg.ai_blocked.contains(&s.id()),
                 released: reg.released.contains(&s.id()),
+                read_priority: s.read_priority(),
             })
             .collect()
     }

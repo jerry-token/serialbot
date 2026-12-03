@@ -2,12 +2,14 @@
 // Copyright (C) 2026 Jerry. SerialBot: https://github.com/jerry-token/serialbot
 //! A session owns one open connection.
 //!
-//! A dedicated reader thread moves every received chunk into the session's
-//! [`LogBuffer`]; writes go straight to the transport and are logged as
-//! well. The UI, scripts and MCP tools are all readers of the same log, so
+//! A dedicated reader thread reads every chunk as soon as it arrives and
+//! hands it, timestamped, to a second thread that writes it into the
+//! session's [`LogBuffer`]: the reader never waits for the log's lock, and
+//! on serial ports it runs at a raised priority ([`crate::priority`]).
+//! Writes go straight to the transport and are logged as well. The UI, scripts and MCP tools are all readers of the same log, so
 //! they see exactly the same bytes and timestamps.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -17,8 +19,10 @@ use regex::bytes::Regex;
 
 use crate::clock::Clock;
 use crate::log::{Actor, Cursor, Direction, EntryKind, LogBuffer, LogError, ReadResult};
+use crate::priority::{ReadPriority, raise_current_thread};
 use crate::transport::{
-    Connection, LineStates, TransportControl, TransportError, TransportInfo, TransportReader,
+    Connection, LineStates, TransportControl, TransportError, TransportInfo, TransportKind,
+    TransportReader,
 };
 
 /// Identifier of a session, unique within one [`crate::SessionManager`].
@@ -124,6 +128,8 @@ struct Shared {
     changed: Condvar,
     stop: AtomicBool,
     clock: Arc<dyn Clock>,
+    /// The reader thread's [`ReadPriority`], as `to_u8` gives it.
+    priority: AtomicU8,
 }
 
 impl Shared {
@@ -213,13 +219,15 @@ impl Session {
             changed: Condvar::new(),
             stop: AtomicBool::new(false),
             clock,
+            priority: AtomicU8::new(ReadPriority::Normal.to_u8()),
         });
         let thread_shared = Arc::clone(&shared);
         let reader = connection.reader;
         let chunk = options.read_chunk.max(1);
+        let raise = connection.info.kind == TransportKind::Serial;
         let handle = std::thread::Builder::new()
             .name(format!("serialbot-rx-{id}"))
-            .spawn(move || read_loop(&thread_shared, reader, chunk))
+            .spawn(move || read_loop(&thread_shared, reader, chunk, raise, id))
             .map_err(TransportError::Io)?;
         Ok(Self {
             id,
@@ -236,6 +244,13 @@ impl Session {
     /// Session identifier.
     pub fn id(&self) -> SessionId {
         self.id
+    }
+
+    /// How the reader thread is scheduled: raised for serial ports, as far
+    /// as the system allows ([`crate::priority`]); `Normal` for network and
+    /// other connections, and until the reader has started.
+    pub fn read_priority(&self) -> ReadPriority {
+        ReadPriority::from_u8(self.shared.priority.load(Ordering::SeqCst))
     }
 
     /// Description of the underlying connection.
@@ -501,9 +516,11 @@ impl Session {
         let thread_shared = Arc::clone(&self.shared);
         let chunk = self.read_chunk;
         let source = connection.reader;
+        let raise = connection.info.kind == TransportKind::Serial;
+        let id = self.id;
         match std::thread::Builder::new()
-            .name(format!("serialbot-rx-{}", self.id))
-            .spawn(move || read_loop(&thread_shared, source, chunk))
+            .name(format!("serialbot-rx-{id}"))
+            .spawn(move || read_loop(&thread_shared, source, chunk, raise, id))
         {
             Ok(handle) => {
                 *reader = Some(handle);
@@ -608,34 +625,91 @@ fn lock<T: ?Sized>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn read_loop(shared: &Shared, mut reader: Box<dyn TransportReader>, chunk: usize) {
+/// What the reader thread hands the log thread, in arrival order.
+enum Received {
+    Data(u64, Bytes),
+    Marker(u64, String),
+    /// The connection ended; the session's final state.
+    End(SessionState),
+}
+
+/// Writes one [`Received`] into the session.
+fn deliver(shared: &Shared, received: Received) {
+    match received {
+        Received::Data(at, bytes) => {
+            shared.lock().log.push_data(at, Direction::Rx, bytes);
+            shared.changed.notify_all();
+        }
+        Received::Marker(at, label) => {
+            shared.lock().log.push_marker(at, &label);
+            shared.changed.notify_all();
+        }
+        Received::End(state) => shared.finish(state),
+    }
+}
+
+/// The reader thread: reads and timestamps chunks, and leaves writing them
+/// into the log to a thread of its own, so a slow log user (a window
+/// reading a large range, a decoder) never delays the next read. Serial
+/// readers (`raise`) ask for a higher priority first. When the log thread
+/// cannot start, the reader writes the log itself.
+fn read_loop(
+    shared: &Arc<Shared>,
+    mut reader: Box<dyn TransportReader>,
+    chunk: usize,
+    raise: bool,
+    id: SessionId,
+) {
+    let priority = if raise {
+        raise_current_thread()
+    } else {
+        ReadPriority::Normal
+    };
+    shared.priority.store(priority.to_u8(), Ordering::SeqCst);
+    let (tx, rx) = std::sync::mpsc::channel::<Received>();
+    let log_shared = Arc::clone(shared);
+    let logger = std::thread::Builder::new()
+        .name(format!("serialbot-log-{id}"))
+        .spawn(move || {
+            for received in rx {
+                deliver(&log_shared, received);
+            }
+        })
+        .ok();
+    let hand_on = |received: Received| {
+        if logger.is_some() {
+            // The log thread only stops once this sender is gone.
+            let _ = tx.send(received);
+        } else {
+            deliver(shared, received);
+        }
+    };
     let mut buf = vec![0u8; chunk];
     while !shared.stop.load(Ordering::SeqCst) {
         let result = reader.read(&mut buf);
         while let Some(event) = reader.take_event() {
-            let now = shared.clock.now_us();
-            shared.lock().log.push_marker(now, &event);
-            shared.changed.notify_all();
+            hand_on(Received::Marker(shared.clock.now_us(), event));
         }
         match result {
             Ok(0) => {}
-            Ok(n) => {
-                let now = shared.clock.now_us();
-                shared
-                    .lock()
-                    .log
-                    .push_data(now, Direction::Rx, Bytes::copy_from_slice(&buf[..n]));
-                shared.changed.notify_all();
-            }
+            Ok(n) => hand_on(Received::Data(
+                shared.clock.now_us(),
+                Bytes::copy_from_slice(&buf[..n]),
+            )),
             Err(TransportError::Disconnected) => {
-                shared.finish(SessionState::Disconnected);
-                return;
+                hand_on(Received::End(SessionState::Disconnected));
+                break;
             }
             Err(e) => {
-                shared.finish(SessionState::Failed(e.to_string()));
-                return;
+                hand_on(Received::End(SessionState::Failed(e.to_string())));
+                break;
             }
         }
+    }
+    // Everything read is in the log before the reader counts as finished.
+    drop(tx);
+    if let Some(logger) = logger {
+        let _ = logger.join();
     }
 }
 
@@ -1329,5 +1403,119 @@ mod tests {
         w.push(5, b"xy");
         let m = w.find(&re("^")).unwrap();
         assert_eq!((m.seq, m.matched.len()), (5, 0));
+    }
+}
+
+#[cfg(test)]
+mod reader_tests {
+    use super::*;
+    use crate::clock::ManualClock;
+    use crate::transport::mock;
+    use std::sync::atomic::AtomicUsize;
+
+    /// A device that always has the next byte ready, like a port at full
+    /// speed, and counts how often it was read.
+    struct Busy {
+        next: u8,
+        reads: Arc<AtomicUsize>,
+    }
+
+    impl TransportReader for Busy {
+        fn read(&mut self, buf: &mut [u8]) -> Result<usize, TransportError> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(1));
+            buf[0] = self.next;
+            self.next = self.next.wrapping_add(1);
+            Ok(1)
+        }
+    }
+
+    fn rx(s: &Session) -> Vec<u8> {
+        s.read(Cursor(0), usize::MAX)
+            .unwrap()
+            .entries
+            .iter()
+            .filter_map(|e| match &e.kind {
+                EntryKind::Data { bytes, .. } => Some(bytes.to_vec()),
+                EntryKind::Marker { .. } => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    #[test]
+    fn reading_goes_on_while_the_log_is_busy() {
+        let (mut conn, _dev) = mock::connection("busy", Duration::from_millis(5));
+        let reads = Arc::new(AtomicUsize::new(0));
+        conn.reader = Box::new(Busy {
+            next: 0,
+            reads: Arc::clone(&reads),
+        });
+        let clock = Arc::new(ManualClock::new(0));
+        let s = Session::start(SessionId(7), conn, clock, SessionOptions::default()).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+
+        // Someone holds the log for a while: the port is still read.
+        let before;
+        {
+            let _busy = s.shared.lock();
+            before = reads.load(Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(200));
+            let during = reads.load(Ordering::SeqCst) - before;
+            assert!(during >= 20, "only {during} reads while the log was held");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        s.close();
+        // Nothing read was lost or reordered on the way into the log.
+        let got = rx(&s);
+        assert!(got.len() > before + 20);
+        assert!(
+            got.iter()
+                .zip((0..=255u8).cycle())
+                .all(|(&b, want)| b == want)
+        );
+        // Not a serial port: the reader keeps the normal priority.
+        assert_eq!(s.read_priority(), ReadPriority::Normal);
+    }
+
+    #[test]
+    fn serial_readers_ask_for_a_higher_priority() {
+        let (mut conn, _dev) = mock::connection("ttyS9", Duration::from_millis(5));
+        conn.info.kind = TransportKind::Serial;
+        let expected = std::thread::spawn(raise_current_thread).join().unwrap();
+        let s = Session::start(
+            SessionId(8),
+            conn,
+            Arc::new(ManualClock::new(0)),
+            SessionOptions::default(),
+        )
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while s.read_priority() != expected && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Whatever this machine grants a thread, the reader got it too.
+        assert_eq!(s.read_priority(), expected);
+        s.close();
+    }
+
+    #[test]
+    fn the_end_of_a_connection_comes_after_its_data() {
+        let (conn, dev) = mock::connection("gone", Duration::from_millis(5));
+        let s = Session::start(
+            SessionId(9),
+            conn,
+            Arc::new(ManualClock::new(0)),
+            SessionOptions::default(),
+        )
+        .unwrap();
+        dev.send(b"last words");
+        dev.disconnect();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while s.state() == SessionState::Open && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(s.state(), SessionState::Disconnected);
+        assert_eq!(rx(&s), b"last words");
     }
 }

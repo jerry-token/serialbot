@@ -188,6 +188,8 @@ pub struct SessionDto {
     pub auto_reconnect: bool,
     /// Whether AI agents (MCP) may use the session.
     pub ai_access: bool,
+    /// How the port is read: `"realtime"`, `"high"` or `"normal"`.
+    pub read_priority: &'static str,
 }
 
 /// Converts a manager listing entry.
@@ -205,6 +207,7 @@ pub fn session_dto(summary: &SessionSummary) -> SessionDto {
         error,
         auto_reconnect: summary.auto_reconnect,
         ai_access: summary.ai_access,
+        read_priority: summary.read_priority.as_str(),
     }
 }
 
@@ -1159,6 +1162,7 @@ mod tests {
                 error: None,
                 auto_reconnect: true,
                 ai_access: true,
+                read_priority: "normal",
             }
         );
         assert_eq!(app.write(1, b"AT\r\n").unwrap(), 0);

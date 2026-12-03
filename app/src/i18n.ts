@@ -369,6 +369,9 @@ const en = {
   themeNames: { system: "Follow the system", light: "Light", dark: "Dark" },
   language: "Language",
   languageSystem: "Follow the system",
+  readPriority: { high: "High priority", realtime: "Real-time priority" },
+  readPriorityHint:
+    "The port is read at a raised priority, so the system's small receive buffers do not overflow at high baud rates.",
   logFont: "Log font",
   logFontDefault: "Default (tells 0 from O and 1 from l)",
   logFontMissing: (name: string) => `${name} (not installed)`,
@@ -785,6 +788,8 @@ const zh: Strings = {
   themeNames: { system: "跟随系统", light: "浅色", dark: "深色" },
   language: "语言",
   languageSystem: "跟随系统",
+  readPriority: { high: "高优先级", realtime: "实时优先级" },
+  readPriorityHint: "串口以较高的优先级读取，高波特率下系统的小接收缓冲区不容易溢出。",
   logFont: "日志字体",
   logFontDefault: "默认（能区分 0 和 O、1 和 l）",
   logFontMissing: (name: string) => `${name}（未安装）`,

@@ -1209,6 +1209,10 @@ async fn withheld_sessions_are_refused_and_ai_entries_are_flagged() {
         .unwrap();
     let listed = ok(&client, "session.list", json!({})).await;
     assert_eq!(listed["sessions"][0]["ai_access"], false);
+    assert_eq!(
+        listed["sessions"][0]["read_priority"], "normal",
+        "mock ports are not raised"
+    );
     for (tool, args) in [
         ("io.write", json!({"session": "s1", "text": "x"})),
         ("io.read", json!({"session": "s1"})),

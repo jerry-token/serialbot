@@ -66,6 +66,11 @@ export interface SessionInfo {
   autoReconnect: boolean;
   /** Whether AI agents (MCP) may use the session. */
   aiAccess: boolean;
+  /**
+   * How the port is read: serial ports get a raised thread priority
+   * ("realtime" or "high") where the system allows it.
+   */
+  readPriority?: "normal" | "high" | "realtime";
 }
 
 export interface LogEntry {

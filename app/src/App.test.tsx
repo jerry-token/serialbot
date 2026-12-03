@@ -877,6 +877,29 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: "Open" })).toBeInTheDocument();
   });
 
+  it("says when a port is read at a raised priority", async () => {
+    const { backend, user } = setup();
+    await openPort(user);
+    expect(screen.queryByText(/priority/)).toBeNull();
+    const info = backend.sessions.get(1)!.info;
+    for (const [priority, label] of [
+      ["realtime", "Real-time priority"],
+      ["high", "High priority"],
+    ] as const) {
+      act(() => {
+        info.readPriority = priority;
+        backend.notify([1]);
+      });
+      const badge = await screen.findByText(label);
+      expect(badge).toHaveAttribute("title", expect.stringContaining("high baud rates"));
+    }
+    act(() => {
+      info.readPriority = "normal";
+      backend.notify([1]);
+    });
+    await waitFor(() => expect(screen.queryByText(/priority/)).toBeNull());
+  });
+
   it("shows received data pushed by events, with timestamps and views", async () => {
     const { backend, user } = setup();
     await openPort(user);

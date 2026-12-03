@@ -12,6 +12,7 @@ pub mod encoding;
 pub mod hex;
 pub mod log;
 pub mod manager;
+pub mod priority;
 pub mod session;
 pub mod transport;
 
