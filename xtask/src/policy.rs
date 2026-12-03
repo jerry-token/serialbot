@@ -171,9 +171,37 @@ pub(crate) fn tests_problem(subjects: &[String], diffs: &[FileDiff]) -> Option<S
     ))
 }
 
+/// The one member allowed `unsafe`: it wraps the operating-system calls
+/// the other crates do not offer.
+pub(crate) const UNSAFE_MEMBER: &str = "crates/serialbot-sys";
+
 /// Every member must inherit the workspace lints (they forbid `unsafe`,
-/// deny `unwrap`/`expect` outside tests and require docs).
-pub(crate) fn lints_problem(member: &str, manifest: &str) -> Option<String> {
+/// deny `unwrap`/`expect` outside tests and require docs). The one
+/// exception, [`UNSAFE_MEMBER`], must copy them word for word, except that
+/// `unsafe_code` is `deny` (so a single call can allow it) instead of
+/// `forbid`.
+pub(crate) fn lints_problem(member: &str, manifest: &str, workspace: &str) -> Option<String> {
+    if member == UNSAFE_MEMBER {
+        let table = |text: &str, name: &str| -> Option<String> {
+            let start = text.find(&format!("[{name}]\n"))? + name.len() + 3;
+            let rest = &text[start..];
+            let end = rest
+                .find("\n\n")
+                .or_else(|| rest.find("\n["))
+                .unwrap_or(rest.len());
+            Some(rest[..end].trim().to_owned())
+        };
+        let same = ["rust", "clippy"].iter().all(|kind| {
+            let want = table(workspace, &format!("workspace.lints.{kind}"))
+                .map(|t| t.replace("unsafe_code = \"forbid\"", "unsafe_code = \"deny\""));
+            want.is_some() && table(manifest, &format!("lints.{kind}")) == want
+        });
+        return (!same).then(|| {
+            format!(
+                "{member}/Cargo.toml must copy the workspace lints, with `unsafe_code = \"deny\"`"
+            )
+        });
+    }
     let inherits = manifest.split("\n[").any(|section| {
         section.trim_start_matches('[').starts_with("lints]")
             && section.contains("workspace = true")
@@ -458,15 +486,42 @@ mod tests {
 
     #[test]
     fn members_inherit_the_workspace_lints() {
+        let ws = "[workspace.lints.rust]\nunsafe_code = \"forbid\"\nmissing_docs = \"warn\"\n\n\
+                  [workspace.lints.clippy]\nall = \"warn\"\n\n[profile.release]\nlto = true\n";
         assert_eq!(
             lints_problem(
                 "a",
-                "[package]\nname = \"a\"\n\n[lints]\nworkspace = true\n"
+                "[package]\nname = \"a\"\n\n[lints]\nworkspace = true\n",
+                ws
             ),
             None
         );
-        assert!(lints_problem("a", "[package]\nname = \"a\"\n").is_some());
-        assert!(lints_problem("a", "[package]\n[lints.rust]\nunsafe_code = \"allow\"\n").is_some());
+        assert!(lints_problem("a", "[package]\nname = \"a\"\n", ws).is_some());
+        assert!(
+            lints_problem(
+                "a",
+                "[package]\n[lints.rust]\nunsafe_code = \"allow\"\n",
+                ws
+            )
+            .is_some()
+        );
+        // The unsafe crate copies the lints with `deny`, and nothing looser.
+        let copied = "[package]\n\n[lints.rust]\nunsafe_code = \"deny\"\nmissing_docs = \"warn\"\n\n\
+                      [lints.clippy]\nall = \"warn\"\n";
+        assert_eq!(lints_problem(UNSAFE_MEMBER, copied, ws), None);
+        for loose in [
+            copied.replace("\"deny\"", "\"allow\""),
+            copied.replace("missing_docs = \"warn\"\n", ""),
+            copied.replace("all = \"warn\"", "all = \"allow\""),
+            "[package]\n\n[lints]\nworkspace = true\n".to_owned(),
+        ] {
+            assert!(
+                lints_problem(UNSAFE_MEMBER, &loose, ws).is_some(),
+                "{loose}"
+            );
+        }
+        // Another crate may not copy them.
+        assert!(lints_problem("crates/other", copied, ws).is_some());
     }
 
     #[test]

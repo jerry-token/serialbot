@@ -17,6 +17,7 @@ regex.workspace = true
 serialport.workspace = true
 encoding_rs.workspace = true
 thread-priority = "3"
+serialbot-sys.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

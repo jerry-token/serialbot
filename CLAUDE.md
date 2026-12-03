@@ -15,8 +15,8 @@ checks marked *slow*), the commit-msg hook checks the message.
 |---|---|
 | Every change ships with tests written in the same change (docs/ci/chore/style/build/revert commits excepted). Bug fixes start with a failing test. | `check:tests-with-change` |
 | Code is formatted. | `check:fmt` |
-| No warnings: clippy with `-D warnings`. This also enforces no `unwrap()`/`expect()` outside tests, no `print!` outside the CLI's output module, doc comments on public items (`missing_docs`) and no `unsafe` (forbidden). | `check:clippy` |
-| Those lints stay switched on, and every crate inherits them. | `check:lint-config`, `check:crate-lints` |
+| No warnings: clippy with `-D warnings`. This also enforces no `unwrap()`/`expect()` outside tests, no `print!` outside the CLI's output module, doc comments on public items (`missing_docs`) and no `unsafe` (forbidden; only `serialbot-sys` may use it, call by call). | `check:clippy` |
+| Those lints stay switched on, and every crate inherits them (`serialbot-sys` copies them with `unsafe` denied instead of forbidden). | `check:lint-config`, `check:crate-lints` |
 | All tests pass. | `check:test` |
 | Docs build without warnings (broken links fail). *slow* | `check:docs` |
 | Rust line coverage stays at or above 85% (`cargo llvm-cov`). *slow* | `check:coverage` |
@@ -81,6 +81,9 @@ Not automated, still required, in English and Chinese alike:
   - `src/manager.rs` — owns all sessions; refuses to open a port twice
   - `src/transport/mock.rs` — in-memory device for tests of everything above transports
   - `tests/serial_socat.rs` — real serial code over socat virtual ports (Linux only)
+- `crates/serialbot-sys` — the operating-system calls other crates do not offer, and the only
+  crate with `unsafe` (each call allows it and says why it is sound): Windows `SetupComm` for
+  bigger serial driver queues
 - `crates/serialbot-decode` — frame decoders (no ports, no UI; reads protocol files): bytes with direction and
   time in, frames with named fields out; shared by the CLI, the app and MCP (`io.read` with `decode`)
   - `src/lib.rs` — `Frame` / `Field` / `Status`, the `Decoder` trait, `PROTOCOLS`, `decoder(id)`

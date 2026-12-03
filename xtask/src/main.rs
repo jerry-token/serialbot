@@ -326,7 +326,11 @@ fn run_one(id: &str, root: &Path, options: &Options, changes: &Changes) -> Outco
                 members
                     .iter()
                     .filter_map(|m| {
-                        policy::lints_problem(m, &read(root, &format!("{m}/Cargo.toml")))
+                        policy::lints_problem(
+                            m,
+                            &read(root, &format!("{m}/Cargo.toml")),
+                            &read(root, "Cargo.toml"),
+                        )
                     })
                     .collect(),
             )

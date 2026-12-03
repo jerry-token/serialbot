@@ -362,3 +362,64 @@ fn sustained_2_mbps_is_received_without_loss() {
     assert!(rate > 1.9, "the peer only managed {rate:.2} Mbit/s");
     manager.close_all();
 }
+
+/// Sending side under pressure: the session sends 64 KiB bursts as fast as
+/// the port takes them (like a file send), while the peer reads slowly and
+/// pauses now and then, so writes wait far longer than the port's 20 ms
+/// timeout. Every byte must arrive, in order, and no write may fail.
+#[test]
+fn bursts_are_sent_without_loss_to_a_slow_peer() {
+    use serialbot_core::SessionManager;
+
+    const BURST: usize = 64 * 1024;
+    const BURSTS: usize = 24;
+    let Some(pair) = virtual_pair("txstress") else {
+        return;
+    };
+    let total = BURST * BURSTS;
+    let manager = SessionManager::with_serial_ports();
+    let session = manager
+        .open(
+            &SerialConfig::new(pair.a.to_str().unwrap(), 2_000_000),
+            None,
+        )
+        .unwrap();
+    let mut peer = open(&pair.b);
+    let reader = std::thread::spawn(move || {
+        let mut got = Vec::with_capacity(total);
+        let mut buf = vec![0u8; 4096];
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut reads = 0u32;
+        while got.len() < total && Instant::now() < deadline {
+            let n = peer.reader.read(&mut buf).unwrap();
+            got.extend_from_slice(&buf[..n]);
+            reads += 1;
+            // A busy peer: every so often it stops reading for a while.
+            if reads.is_multiple_of(64) {
+                std::thread::sleep(Duration::from_millis(150));
+            }
+        }
+        got
+    });
+    let mut sent = 0u64;
+    for _ in 0..BURSTS {
+        let chunk: Vec<u8> = (sent..sent + BURST as u64).map(pattern).collect();
+        session.write(&chunk).unwrap();
+        sent += BURST as u64;
+    }
+    let got = reader.join().unwrap();
+    assert_eq!(
+        got.len(),
+        total,
+        "only {} of {total} bytes arrived",
+        got.len()
+    );
+    for (i, &b) in got.iter().enumerate() {
+        assert_eq!(
+            b,
+            pattern(i as u64),
+            "byte {i} is wrong (lost or out of order)"
+        );
+    }
+    manager.close_all();
+}

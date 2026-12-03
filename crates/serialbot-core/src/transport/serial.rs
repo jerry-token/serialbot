@@ -242,7 +242,7 @@ pub fn open(config: &SerialConfig) -> Result<Connection, TransportError> {
     if let Some(dtr) = config.dtr_on_open {
         builder = builder.dtr_on_open(dtr);
     }
-    let port = builder
+    let builder = builder
         .data_bits(match config.data_bits {
             DataBits::Five => serialport::DataBits::Five,
             DataBits::Six => serialport::DataBits::Six,
@@ -263,9 +263,8 @@ pub fn open(config: &SerialConfig) -> Result<Connection, TransportError> {
             FlowControl::Software => serialport::FlowControl::Software,
             FlowControl::Hardware => serialport::FlowControl::Hardware,
         })
-        .timeout(config.read_timeout)
-        .open()
-        .map_err(|e| map_open_error(&config.path, e, is_listed))?;
+        .timeout(config.read_timeout);
+    let port = open_port(builder).map_err(|e| map_open_error(&config.path, e, is_listed))?;
     let reader_port = port.try_clone().map_err(map_error)?;
     let mut control = SerialControl { port };
     set_initial_lines(&mut control, config)?;
@@ -281,6 +280,67 @@ pub fn open(config: &SerialConfig) -> Result<Connection, TransportError> {
         }),
         control: Box::new(control),
     })
+}
+
+/// Opens the port. On Windows it then asks the driver for bigger queues
+/// ([`serialbot_sys::grow_serial_queues`]): the default ones hold only a
+/// few milliseconds at high baud rates. A driver that refuses keeps its
+/// own; the port works either way.
+fn open_port(builder: serialport::SerialPortBuilder) -> serialport::Result<Box<dyn SerialPort>> {
+    #[cfg(windows)]
+    {
+        let port = builder.open_native()?;
+        let _ = serialbot_sys::grow_serial_queues(&port);
+        Ok(Box::new(port))
+    }
+    #[cfg(not(windows))]
+    builder.open()
+}
+
+/// How long a write may make no progress before it fails: flow control
+/// (CTS low, XOFF) may hold the port a while, but not forever.
+pub const WRITE_STALL: Duration = Duration::from_secs(2);
+
+/// Writes all of `data`. The port's own write timeout is its short read
+/// timeout, so a write that times out, or takes nothing, is tried again
+/// until `stall` passes without a byte taken; then it fails with
+/// `TimedOut`, the bytes before that already sent. Other errors end it at
+/// once.
+pub fn write_patiently(
+    port: &mut dyn io::Write,
+    mut data: &[u8],
+    stall: Duration,
+) -> io::Result<()> {
+    let mut progress = std::time::Instant::now();
+    while !data.is_empty() {
+        match port.write(data) {
+            Ok(n) if n > 0 => {
+                data = &data[n.min(data.len())..];
+                progress = std::time::Instant::now();
+                continue;
+            }
+            Ok(_) => {}
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::TimedOut
+                        | io::ErrorKind::WouldBlock
+                        | io::ErrorKind::Interrupted
+                ) => {}
+            Err(e) => return Err(e),
+        }
+        if progress.elapsed() >= stall {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!(
+                    "the port took no data for {} s; is flow control (CTS or XOFF) holding it?",
+                    stall.as_secs_f32()
+                ),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    Ok(())
 }
 
 /// Applies [`SerialConfig::dtr_on_open`] and [`SerialConfig::rts_on_open`].
@@ -486,7 +546,7 @@ struct SerialControl {
 
 impl TransportControl for SerialControl {
     fn write_all(&mut self, data: &[u8]) -> Result<(), TransportError> {
-        self.port.write_all(data).map_err(map_io_error)?;
+        write_patiently(&mut self.port, data, WRITE_STALL).map_err(map_io_error)?;
         self.port.flush().map_err(map_io_error)
     }
 
@@ -531,6 +591,68 @@ impl TransportControl for SerialControl {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A port that answers each write with the next scripted result.
+    struct Scripted {
+        replies: Vec<io::Result<usize>>,
+        taken: Vec<u8>,
+    }
+
+    impl io::Write for Scripted {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            let reply = if self.replies.is_empty() {
+                Ok(0)
+            } else {
+                self.replies.remove(0)
+            };
+            if let Ok(n) = reply {
+                self.taken.extend_from_slice(&buf[..n.min(buf.len())]);
+            }
+            reply
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn scripted(replies: Vec<io::Result<usize>>) -> Scripted {
+        Scripted {
+            replies,
+            taken: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn writes_wait_through_timeouts_and_short_writes() {
+        let timed_out = || Err(io::Error::from(io::ErrorKind::TimedOut));
+        let mut port = scripted(vec![
+            Ok(3),
+            timed_out(),
+            Ok(0),
+            Err(io::Error::from(io::ErrorKind::Interrupted)),
+            Err(io::Error::from(io::ErrorKind::WouldBlock)),
+            Ok(2),
+            Ok(5),
+        ]);
+        write_patiently(&mut port, b"0123456789", Duration::from_secs(5)).unwrap();
+        assert_eq!(port.taken, b"0123456789");
+    }
+
+    #[test]
+    fn a_write_that_never_progresses_fails_after_the_stall() {
+        let mut port = scripted(vec![Ok(4)]);
+        let started = std::time::Instant::now();
+        let e = write_patiently(&mut port, b"0123456789", Duration::from_millis(50)).unwrap_err();
+        assert!(started.elapsed() >= Duration::from_millis(50));
+        assert_eq!(e.kind(), io::ErrorKind::TimedOut);
+        assert!(e.to_string().contains("flow control"), "{e}");
+        assert_eq!(port.taken, b"0123", "what was taken stays sent");
+        // Other errors end it at once.
+        let mut port = scripted(vec![Err(io::Error::from(io::ErrorKind::BrokenPipe))]);
+        let e = write_patiently(&mut port, b"x", Duration::from_secs(5)).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::BrokenPipe);
+        assert!(write_patiently(&mut port, b"", Duration::ZERO).is_ok());
+    }
 
     /// Records line changes, or refuses them with a chosen error.
     struct Lines {

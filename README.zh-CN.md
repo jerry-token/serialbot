@@ -183,7 +183,7 @@ SerialBot 补上的就是这一环，让 Agent 直接面对设备：
 > 如果开发板没有接 CTS 线，流控请保持「无」。开着 RTS/CTS 硬件流控时，数据会因为 CTS 无效而发不出去。
 
 > [!TIP]
-> SerialBot 会以较高的优先级读取串口，这样在 2 Mbit/s 这类高波特率下，系统的小缓冲区不容易溢出，状态栏也会显示当前的优先级。Linux 上使用实时优先级需要授权：在 `/etc/security/limits.conf` 里加一行 `@dialout - rtprio 40`，然后重新登录。
+> SerialBot 会以较高的优先级读取串口，这样在 2 Mbit/s 这类高波特率下，系统的小缓冲区不容易溢出，状态栏也会显示当前的优先级。在 Windows 上，它还会请驱动把接收缓冲区加大到约 5 秒的数据量。Linux 上使用实时优先级需要授权：在 `/etc/security/limits.conf` 里加一行 `@dialout - rtprio 40`，然后重新登录。
 
 ## 🤖 让 AI 操作串口（MCP）
 
