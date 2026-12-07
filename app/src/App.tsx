@@ -1344,6 +1344,7 @@ export function App({
                         version={version}
                         matches={new Set(matchIds)}
                         currentMatch={currentMatch}
+                        searchKey={`${needle}\n${filterMatches}`}
                         highlight={highlight}
                         bookmarks={activeView?.bookmarks}
                         onToggleBookmark={toggleBookmark}
