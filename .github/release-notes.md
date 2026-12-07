@@ -3,8 +3,10 @@
 
 ### New in this release / 本版新增
 
-- **DTR/RTS kept across reconnects / 重连后保持 DTR/RTS**: after a reconnect (automatic or manual), the levels you last set are driven again, so a board held in reset or boot mode stays there; the log shows `DTR=… RTS=… restored`. A first connection still leaves both lines as the port has them.
-  重连（自动或手动）后，会重新输出你最后设置的 DTR/RTS 电平，保持复位或下载模式的板子不会因此改变状态，日志里会显示 `DTR=… RTS=… restored`。第一次连接仍然保持串口原有的电平，不做改动。
+- **Search no longer pulls the view back / 搜索时可以自由翻看**: while searching, new data no longer scrolls the log back to the current match; it moves only when you step to a match or change the search ([#168](https://github.com/jerry-token/serialbot/issues/168)).
+  搜索时有新数据到达，日志不再被拉回当前匹配项；只有切换匹配项或修改搜索时才会跳转（[#168](https://github.com/jerry-token/serialbot/issues/168)）。
+- **TTY mode gives the terminal the room / TTY 模式下终端更大**: the send box folds into one line, since keys typed in the terminal go to the device anyway; "Show send box" brings it back for HEX, file or timed sending ([#167](https://github.com/jerry-token/serialbot/issues/167)).
+  TTY 模式下发送栏默认收起，因为在终端里按的键本来就会直接发给设备；需要发 HEX、文件或定时发送时，点「显示发送栏」展开（[#167](https://github.com/jerry-token/serialbot/issues/167)）。
 
 ### Downloads / 下载
 
