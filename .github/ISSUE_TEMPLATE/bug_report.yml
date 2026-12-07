@@ -1,0 +1,77 @@
+name: Bug report / 问题反馈
+description: Something does not work as it should. / 功能不正常、出错或丢数据。
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! The more of the fields below you fill in, the faster we can find the cause.
+        感谢反馈！下面填得越完整，我们越快找到原因。英文或中文都可以。
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened / 发生了什么
+      description: What you saw, and what you expected instead. / 你看到了什么，原本期望是什么。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      description: How to make it happen again, step by step. Say if it happens every time or only sometimes. / 一步步说明怎样能再次出现，以及是每次都出现还是偶尔出现。
+      placeholder: |
+        1. Open COM3 at 115200 8N1 / 以 115200 8N1 打开 COM3
+        2. Turn on TTY / 打开 TTY
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: SerialBot version / 版本
+      description: Shown on the Help page, or `serialbot-cli --version`. / 在帮助页可以看到，或运行 `serialbot-cli --version`。
+      placeholder: 0.3.0-beta.12
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part / 哪个部分
+      multiple: true
+      options:
+        - Desktop app / 桌面 App
+        - serialbot-cli (terminal / 命令行)
+        - AI / MCP
+        - Frames window / 帧解析窗口
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed from / 安装来源
+      options:
+        - GitHub release (installer) / GitHub 安装包
+        - GitHub release (portable) / GitHub 免安装版
+        - Microsoft Store / 微软商店
+        - Built from source / 自己编译
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system / 操作系统
+      placeholder: Windows 11 23H2 / macOS 15.2 / Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: port
+    attributes:
+      label: Port and adapter / 串口与转接芯片
+      description: The USB-serial chip (CH340, CP2102, FT232…) or network connection, and the settings. / 转接芯片型号（CH340、CP2102、FT232…）或网络连接，以及串口参数。
+      placeholder: CH340, 2000000 8N1, no flow control / 无流控
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log or screenshot / 日志或截图
+      description: Paste the relevant lines (the 💾 button saves the log), or attach a screenshot. Remove anything private first. / 粘贴相关的日志行（💾 按钮可以保存日志），或附上截图。请先去掉隐私信息。
+      render: text
