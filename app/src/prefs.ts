@@ -20,6 +20,11 @@ export interface Preferences {
   maxLines: number;
   /** Keep the window above other windows. */
   alwaysOnTop: boolean;
+  /**
+   * Show the send box in TTY mode, where keys typed in the terminal go to
+   * the device anyway; it starts folded away.
+   */
+  ttySendBar: boolean;
 }
 
 export const DEFAULT_PREFS: Preferences = {
@@ -29,6 +34,7 @@ export const DEFAULT_PREFS: Preferences = {
   fontFamily: "",
   maxLines: 50_000,
   alwaysOnTop: false,
+  ttySendBar: false,
 };
 
 export const FONT_SIZE_RANGE = [9, 24] as const;
@@ -84,6 +90,7 @@ export function normalize(value: unknown): Preferences {
     fontFamily: typeof v.fontFamily === "string" ? cleanFontName(v.fontFamily) : "",
     maxLines: Math.round(clamp(num(v.maxLines, DEFAULT_PREFS.maxLines), MAX_LINES_RANGE)),
     alwaysOnTop: v.alwaysOnTop === true,
+    ttySendBar: v.ttySendBar === true,
   };
 }
 

@@ -57,6 +57,9 @@ const en = {
   plotEmptyJustFloat:
     "No frames yet. JustFloat frames (little-endian float32 values, then 00 00 80 7F) are plotted as they arrive.",
   tty: "TTY",
+  ttySendHint: "In TTY mode, keys typed in the terminal go straight to the device.",
+  showSendBar: "Show send box",
+  hideSendBar: "Hide send box",
   ttyHint:
     "Terminal mode: a full terminal (cursor, colors, full-screen programs); " +
     "keys go straight to the device",
@@ -486,6 +489,9 @@ const zh: Strings = {
   plotFormatJustFloat: "VOFA+ JustFloat（二进制）",
   plotEmptyJustFloat: "还没有数据帧。JustFloat 帧（小端 float32 数值，后跟 00 00 80 7F）收到后会实时画出来。",
   tty: "TTY",
+  ttySendHint: "TTY 模式下，在终端里按的键会直接发给设备。",
+  showSendBar: "显示发送栏",
+  hideSendBar: "收起发送栏",
   ttyHint: "终端模式：完整的终端（光标、颜色、全屏程序），按键直接发给设备",
   ttyLabel: (name: string) => `${name} 的终端`,
   bookmarks: (n: number) => (n === 0 ? "收藏" : `收藏（${n}）`),

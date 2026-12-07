@@ -39,6 +39,7 @@ describe("preferences", () => {
       fontFamily: "JetBrains Mono",
       maxLines: 200_000,
       alwaysOnTop: true,
+      ttySendBar: true,
     };
     savePrefs(storage, prefs);
     expect(loadPrefs(storage)).toEqual(prefs);
@@ -62,6 +63,7 @@ describe("preferences", () => {
       fontFamily: "",
       maxLines: 1_000,
       alwaysOnTop: false,
+      ttySendBar: false,
     });
     expect(normalize({ fontSize: Number.NaN, maxLines: 5e9 })).toMatchObject({
       fontSize: DEFAULT_PREFS.fontSize,
