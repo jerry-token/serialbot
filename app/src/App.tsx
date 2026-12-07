@@ -986,6 +986,11 @@ export function App({
     redraw();
   };
   const paused = frozen !== null && frozen.id === activeId;
+  // In TTY mode keys go straight to the device, so the send box folds away
+  // (#167), unless the user shows it or a timed send in it is running.
+  const activeTty = activeId !== null && ttyIds.has(activeId);
+  const sendBarBusy = active ? repeats[active.id]?.running === true : false;
+  const showSendBar = !activeTty || prefs.ttySendBar || sendBarBusy;
   const shown = paused ? frozen.lines : live;
   const unfiltered = showSent ? shown : shown.filter((l) => l.kind !== "tx");
   const lastFrozenId = paused ? (frozen.lines.at(-1)?.id ?? -1) : -1;
@@ -1391,23 +1396,39 @@ export function App({
                 />
               )}
             </div>
-            <SendBar
-              t={t}
-              settings={send}
-              onChange={setSend}
-              enabled={active?.state === "open"}
-              onSend={() => void sendData()}
-              repeat={active ? (repeats[active.id] ?? null) : null}
-              onStopRepeat={() => void stopRepeat()}
-              history={history}
-              extra={
-                <FileSend
-                  t={t}
-                  enabled={activeOpen && !fileSend?.running}
-                  onStart={(options) => void startFileSend(options)}
-                />
-              }
-            />
+            {activeTty && (
+              <div className="tty-send-toggle">
+                <span className="muted">{t.ttySendHint}</span>
+                {!sendBarBusy && (
+                  <button
+                    type="button"
+                    aria-expanded={showSendBar}
+                    onClick={() => setPrefs({ ...prefs, ttySendBar: !prefs.ttySendBar })}
+                  >
+                    {prefs.ttySendBar ? t.hideSendBar : t.showSendBar}
+                  </button>
+                )}
+              </div>
+            )}
+            {showSendBar && (
+              <SendBar
+                t={t}
+                settings={send}
+                onChange={setSend}
+                enabled={active?.state === "open"}
+                onSend={() => void sendData()}
+                repeat={active ? (repeats[active.id] ?? null) : null}
+                onStopRepeat={() => void stopRepeat()}
+                history={history}
+                extra={
+                  <FileSend
+                    t={t}
+                    enabled={activeOpen && !fileSend?.running}
+                    onStart={(options) => void startFileSend(options)}
+                  />
+                }
+              />
+            )}
           </>
         ) : page === "help" ? (
           <div className="page">

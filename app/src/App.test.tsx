@@ -2959,6 +2959,41 @@ describe("Terminal mode", () => {
   }
   const ttyToggle = () => screen.getByRole("button", { name: /^Terminal mode/ });
 
+  it("folds the send box away in TTY mode, and shows it on request (#167)", async () => {
+    const { backend, user, storage } = setupTty();
+    await openPort(user);
+    expect(screen.getByLabelText("Send")).toBeInTheDocument();
+    expect(screen.queryByText(/keys typed in the terminal/)).toBeNull();
+
+    await user.click(ttyToggle());
+    expect(screen.queryByLabelText("Send")).toBeNull();
+    expect(screen.getByText(/keys typed in the terminal go straight to the device/)).toBeInTheDocument();
+    const show = screen.getByRole("button", { name: "Show send box" });
+    expect(show).toHaveAttribute("aria-expanded", "false");
+
+    // Shown, it stays shown (also next time), with all its parts.
+    await user.click(show);
+    expect(screen.getByLabelText("Send")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send a file" })).toBeInTheDocument();
+    expect(JSON.parse(storage.getItem("serialbot.preferences") ?? "{}").ttySendBar).toBe(true);
+    // A timed send keeps it in view, so it can be stopped.
+    await user.type(screen.getByLabelText("Send"), "ping");
+    await user.click(screen.getByRole("checkbox", { name: "Timed" }));
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(backend.repeats.get(1)?.running).toBe(true));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Hide send box" })).toBeNull(),
+    );
+    await user.click(screen.getByRole("button", { name: /^Stop/ }));
+    await user.click(await screen.findByRole("button", { name: "Hide send box" }));
+    expect(screen.queryByLabelText("Send")).toBeNull();
+
+    // Out of TTY mode the send box is always there.
+    await user.click(ttyToggle());
+    expect(screen.getByLabelText("Send")).toBeInTheDocument();
+    expect(screen.queryByText(/keys typed in the terminal/)).toBeNull();
+  });
+
   it("hands the session to a terminal emulator and sends keys as typed", async () => {
     const { backend, user } = setupTty();
     await openPort(user);
@@ -3095,6 +3130,7 @@ describe("Settings page", () => {
       fontFamily: "",
       maxLines: 1000,
       alwaysOnTop: true,
+      ttySendBar: false,
     });
     await user.selectOptions(panel.getByLabelText("Theme"), "system");
     expect(document.documentElement.dataset.theme).toBe("light");

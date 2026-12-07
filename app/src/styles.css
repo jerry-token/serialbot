@@ -1810,3 +1810,27 @@ mark.kw {
   background: var(--log-bg);
   overflow-wrap: anywhere;
 }
+
+/* TTY mode: the send box folds into one line (#167). */
+.tty-send-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 10px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  min-width: 0;
+}
+
+.tty-send-toggle > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tty-send-toggle > button {
+  flex: none;
+}
