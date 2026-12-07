@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Docs and private questions / 说明文档与私下咨询
+    url: https://serialbot.aiany.cc
+    about: The website explains install, AI setup and the command line. For anything you do not want to post in public, write to support@aiany.cc. / 官网有安装、AI 接入和命令行用法的说明；不方便公开的问题，请发邮件到 support@aiany.cc。
