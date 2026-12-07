@@ -22,6 +22,11 @@ interface Props {
   matches?: ReadonlySet<number>;
   /** The match to scroll to. */
   currentMatch?: number | null;
+  /**
+   * The search and filter in force; when it changes, the current match is
+   * scrolled to again (the lines shown may have changed around it).
+   */
+  searchKey?: string;
   /** Marks the user's keywords, if any. */
   highlight?: Highlighter | null;
   /** Ids of bookmarked lines; with `onToggleBookmark`, each row gets a ☆. */
@@ -95,6 +100,7 @@ export function LogView({
   version,
   matches,
   currentMatch = null,
+  searchKey = "",
   highlight = null,
   bookmarks,
   onToggleBookmark,
@@ -112,17 +118,21 @@ export function LogView({
     initialRect: { width: 800, height: 600 },
   });
 
+  // New data follows the newest line, unless a search match is shown.
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (currentMatch !== null) {
-      const index = lines.findIndex((line) => line.id === currentMatch);
-      if (index >= 0) virtualizer.scrollToIndex(index, { align: "center" });
-    } else if (autoScroll && lines.length > 0) {
+    if (currentMatch === null && autoScroll && lines.length > 0) {
       virtualizer.scrollToIndex(lines.length - 1, { align: "end" });
     }
     // `lines` changes with `version`; the virtualizer object is stable.
   }, [version, autoScroll, currentMatch, lines.length]);
+
+  // A match is scrolled to when it becomes the current one, not again when
+  // data arrives: the user may scroll away from it (#168).
+  useLayoutEffect(() => {
+    if (currentMatch === null) return;
+    const index = lines.findIndex((line) => line.id === currentMatch);
+    if (index >= 0) virtualizer.scrollToIndex(index, { align: "center" });
+  }, [currentMatch, searchKey]);
 
   // A jump scrolls once; later data does not pull the view back to it.
   useLayoutEffect(() => {
