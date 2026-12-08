@@ -3,10 +3,10 @@
 
 ### New in this release / 本版新增
 
-- **Search no longer pulls the view back / 搜索时可以自由翻看**: while searching, new data no longer scrolls the log back to the current match; it moves only when you step to a match or change the search ([#168](https://github.com/jerry-token/serialbot/issues/168)).
-  搜索时有新数据到达，日志不再被拉回当前匹配项；只有切换匹配项或修改搜索时才会跳转（[#168](https://github.com/jerry-token/serialbot/issues/168)）。
-- **TTY mode gives the terminal the room / TTY 模式下终端更大**: the send box folds into one line, since keys typed in the terminal go to the device anyway; "Show send box" brings it back for HEX, file or timed sending ([#167](https://github.com/jerry-token/serialbot/issues/167)).
-  TTY 模式下发送栏默认收起，因为在终端里按的键本来就会直接发给设备；需要发 HEX、文件或定时发送时，点「显示发送栏」展开（[#167](https://github.com/jerry-token/serialbot/issues/167)）。
+- **Readable saved logs / 保存的日志更易读**: the log format now writes one line per line the device sent, timed by its first byte, instead of one line per received chunk with `\r\n` spelled out ([#175](https://github.com/jerry-token/serialbot/issues/175)). The raw format is unchanged.
+  「日志」格式现在按设备输出的行来写，每行的时间是这一行第一个字节到达的时间，不再按收到的数据块拆行、也不再把 `\r\n` 写成文字（[#175](https://github.com/jerry-token/serialbot/issues/175)）。「原始数据」格式不变。
+- **Security update / 安全更新**: SerialBot uses serde_json 1.0.157, which fixes RUSTSEC-2026-0649 and -0650.
+  SerialBot 升级到 serde_json 1.0.157，修复了 RUSTSEC-2026-0649 和 -0650 两条安全公告。
 
 ### Downloads / 下载
 
