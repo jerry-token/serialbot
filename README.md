@@ -324,6 +324,8 @@ Found a bug or have an idea? Open an [issue](https://github.com/jerry-token/seri
 - 💻 your OS
 - 🔌 your USB-serial chip (CH340 / CP2102 / FT232 / CH9344 …)
 
+Answers to common problems, such as a blue screen when a CH340 board loses power, are in the [FAQ](docs/faq.md).
+
 For anything else, write to [support@aiany.cc](mailto:support@aiany.cc).
 
 ## 📄 License
