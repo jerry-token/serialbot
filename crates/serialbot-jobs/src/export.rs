@@ -6,10 +6,15 @@
 //! Two formats:
 //! - `raw`: received bytes exactly as they arrived (sent data and markers
 //!   are left out), e.g. to diff a device's output or keep a binary dump.
-//! - `log`: one line per entry with local date and time, direction and
-//!   content; control characters and bytes that are not valid UTF-8 are
-//!   escaped (`\r`, `\n`, `\t`, `\\`, `\xNN`), so the file is lossless and
-//!   still readable by people and AI tools.
+//! - `log`: one line per line the device sent (or was sent), with the local
+//!   date and time it started, the direction and the text. Received and
+//!   sent bytes are put together into lines separately, however the port
+//!   split them into chunks; the line ending (`\n` or `\r\n`) ends the
+//!   line. Other control characters and bytes that are not valid UTF-8 are
+//!   escaped (`\r`, `\t`, `\\`, `\xNN`). A line without an ending is
+//!   written once no data has come for about a second (and when the export
+//!   or capture ends); a line longer than 4096 bytes is cut. Markers and
+//!   notes of dropped entries end the unfinished lines before them.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -19,7 +24,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serialbot_core::{Cursor, Direction, Entry, EntryKind, Session};
@@ -30,7 +35,7 @@ use serialbot_core::{Cursor, Direction, Entry, EntryKind, Session};
 pub enum ExportFormat {
     /// Received bytes only, unchanged.
     Raw,
-    /// One readable line per entry with timestamp and direction.
+    /// One readable line per text line, with timestamp and direction.
     Log,
 }
 
@@ -38,6 +43,10 @@ pub enum ExportFormat {
 const READ_BYTES: usize = 1024 * 1024;
 /// How often a capture looks for new entries.
 const CAPTURE_POLL: Duration = Duration::from_millis(100);
+/// How long a capture waits for the rest of an unfinished line.
+const LINE_IDLE: Duration = Duration::from_secs(1);
+/// Longest line in a `log` file, in bytes of content; longer ones are cut.
+pub const MAX_LINE: usize = 4096;
 
 /// Formats microseconds since the Unix epoch as local
 /// `YYYY-MM-DD HH:MM:SS.uuuuuu`, `utc_offset_min` minutes east of UTC.
@@ -103,52 +112,167 @@ pub fn escape(bytes: &[u8]) -> String {
     out
 }
 
-/// Bytes an entry contributes to a file of `format`.
-pub fn render(entry: &Entry, format: ExportFormat, utc_offset_min: i32) -> Vec<u8> {
-    match (format, &entry.kind) {
-        (
-            ExportFormat::Raw,
-            EntryKind::Data {
-                direction: Direction::Rx,
-                bytes,
-            },
-        ) => bytes.to_vec(),
-        (ExportFormat::Raw, _) => Vec::new(),
-        (ExportFormat::Log, kind) => {
-            let time = format_timestamp(entry.timestamp_us, utc_offset_min);
-            let line = match kind {
-                EntryKind::Data { direction, bytes } => {
-                    let dir = match direction {
-                        Direction::Rx => "RX",
-                        Direction::Tx => "TX",
-                    };
-                    format!("{time} {dir} {}\n", escape(bytes))
-                }
-                EntryKind::Marker { label } => format!("{time} -- {}\n", escape(label.as_bytes())),
-            };
-            line.into_bytes()
-        }
+/// A line being put together: when it started and its bytes so far.
+#[derive(Debug)]
+struct Partial {
+    start_us: u64,
+    bytes: Vec<u8>,
+}
+
+/// Turns log entries into the bytes of a file of one format. For `log` it
+/// keeps the unfinished received and sent lines between calls.
+#[derive(Debug)]
+pub struct Writer {
+    format: ExportFormat,
+    utc_offset_min: i32,
+    /// Unfinished lines: received, then sent.
+    partial: [Option<Partial>; 2],
+}
+
+/// Length of a line's content, without its `\n` or `\r\n` ending.
+fn content_len(line: &[u8]) -> usize {
+    match line {
+        [rest @ .., b'\r', b'\n'] | [rest @ .., b'\n'] => rest.len(),
+        _ => line.len(),
     }
 }
 
-/// Line noting entries that were dropped from the log before being saved.
-fn missed_line(missed: u64, format: ExportFormat) -> Vec<u8> {
-    match format {
-        ExportFormat::Raw => Vec::new(),
-        ExportFormat::Log => {
-            format!("-- {missed} entries were dropped before they could be saved\n").into_bytes()
+/// Where to cut a line that is too long: at most `MAX_LINE` bytes, moved
+/// back to the start of a UTF-8 character when one is split.
+fn cut_at(line: &[u8]) -> usize {
+    let mut at = MAX_LINE;
+    while at > MAX_LINE - 3 && line.get(at).is_some_and(|b| b & 0xc0 == 0x80) {
+        at -= 1;
+    }
+    if line.get(at).is_some_and(|b| b & 0xc0 == 0x80) {
+        MAX_LINE
+    } else {
+        at
+    }
+}
+
+impl Writer {
+    /// A writer for a new file of `format`, with local times
+    /// `utc_offset_min` minutes east of UTC.
+    pub fn new(format: ExportFormat, utc_offset_min: i32) -> Self {
+        Self {
+            format,
+            utc_offset_min,
+            partial: [None, None],
         }
+    }
+
+    /// Whether a line is waiting for more data (only in `log`).
+    pub fn has_partial(&self) -> bool {
+        self.partial.iter().any(Option::is_some)
+    }
+
+    fn line(&self, start_us: u64, dir: &str, bytes: &[u8], out: &mut Vec<u8>) {
+        let time = format_timestamp(start_us, self.utc_offset_min);
+        let text = escape(&bytes[..content_len(bytes)]);
+        let line = if text.is_empty() {
+            format!("{time} {dir}\n")
+        } else {
+            format!("{time} {dir} {text}\n")
+        };
+        out.extend(line.into_bytes());
+    }
+
+    /// Bytes `entry` adds to the file. In `log`, finished lines only; the
+    /// rest waits for more data or [`Writer::finish`].
+    pub fn push(&mut self, entry: &Entry) -> Vec<u8> {
+        let mut out = Vec::new();
+        match (self.format, &entry.kind) {
+            (
+                ExportFormat::Raw,
+                EntryKind::Data {
+                    direction: Direction::Rx,
+                    bytes,
+                },
+            ) => out.extend_from_slice(bytes),
+            (ExportFormat::Raw, _) => {}
+            (ExportFormat::Log, EntryKind::Data { direction, bytes }) => {
+                let (slot, dir) = match direction {
+                    Direction::Rx => (0, "RX"),
+                    Direction::Tx => (1, "TX"),
+                };
+                let mut current = self.partial[slot].take().unwrap_or(Partial {
+                    start_us: entry.timestamp_us,
+                    bytes: Vec::new(),
+                });
+                for piece in bytes.split_inclusive(|&b| b == b'\n') {
+                    current.bytes.extend_from_slice(piece);
+                    while content_len(&current.bytes) > MAX_LINE {
+                        let at = cut_at(&current.bytes);
+                        let rest = current.bytes.split_off(at);
+                        self.line(current.start_us, dir, &current.bytes, &mut out);
+                        current = Partial {
+                            start_us: entry.timestamp_us,
+                            bytes: rest,
+                        };
+                    }
+                    if current.bytes.ends_with(b"\n") {
+                        self.line(current.start_us, dir, &current.bytes, &mut out);
+                        current = Partial {
+                            start_us: entry.timestamp_us,
+                            bytes: Vec::new(),
+                        };
+                    }
+                }
+                if !current.bytes.is_empty() {
+                    self.partial[slot] = Some(current);
+                }
+            }
+            (ExportFormat::Log, EntryKind::Marker { label }) => {
+                out = self.finish();
+                let time = format_timestamp(entry.timestamp_us, self.utc_offset_min);
+                out.extend(format!("{time} -- {}\n", escape(label.as_bytes())).into_bytes());
+            }
+        }
+        out
+    }
+
+    /// Bytes noting `missed` entries dropped from the log before they were
+    /// saved (after the unfinished lines, which they would have continued).
+    pub fn missed(&mut self, missed: u64) -> Vec<u8> {
+        match self.format {
+            ExportFormat::Raw => Vec::new(),
+            ExportFormat::Log => {
+                let mut out = self.finish();
+                out.extend(
+                    format!("-- {missed} entries were dropped before they could be saved\n")
+                        .into_bytes(),
+                );
+                out
+            }
+        }
+    }
+
+    /// Writes out the unfinished lines, oldest first (nothing in `raw`).
+    pub fn finish(&mut self) -> Vec<u8> {
+        let mut waiting: Vec<(Partial, &str)> = Vec::new();
+        if let Some(p) = self.partial[0].take() {
+            waiting.push((p, "RX"));
+        }
+        if let Some(p) = self.partial[1].take() {
+            waiting.push((p, "TX"));
+        }
+        waiting.sort_by_key(|(p, _)| p.start_us);
+        let mut out = Vec::new();
+        for (p, dir) in waiting {
+            self.line(p.start_us, dir, &p.bytes, &mut out);
+        }
+        out
     }
 }
 
 /// Appends entries from `cursor` to `out`; returns the next cursor and the
-/// bytes written.
+/// bytes written. Unfinished lines stay in `writer`.
 fn copy_new(
     session: &Session,
     cursor: Cursor,
     out: &mut impl Write,
-    format: ExportFormat,
-    utc_offset_min: i32,
+    writer: &mut Writer,
 ) -> Result<(Cursor, u64), String> {
     let mut cursor = cursor;
     let mut written = 0u64;
@@ -158,10 +282,10 @@ fn copy_new(
             .map_err(|e| e.to_string())?;
         let mut bytes = Vec::new();
         if chunk.missed > 0 {
-            bytes.extend(missed_line(chunk.missed, format));
+            bytes.extend(writer.missed(chunk.missed));
         }
         for entry in &chunk.entries {
-            bytes.extend(render(entry, format, utc_offset_min));
+            bytes.extend(writer.push(entry));
         }
         out.write_all(&bytes).map_err(|e| e.to_string())?;
         written += bytes.len() as u64;
@@ -171,6 +295,12 @@ fn copy_new(
             return Ok((cursor, written));
         }
     }
+}
+
+/// Writes `bytes` to `out`; returns how many.
+fn put(out: &mut impl Write, bytes: &[u8]) -> Result<u64, String> {
+    out.write_all(bytes).map_err(|e| e.to_string())?;
+    Ok(bytes.len() as u64)
 }
 
 fn create(path: &Path) -> Result<BufWriter<File>, String> {
@@ -195,7 +325,9 @@ pub fn export(
     utc_offset_min: i32,
 ) -> Result<ExportSummary, String> {
     let mut out = create(path)?;
-    let (_, bytes) = copy_new(session, Cursor(0), &mut out, format, utc_offset_min)?;
+    let mut writer = Writer::new(format, utc_offset_min);
+    let (_, mut bytes) = copy_new(session, Cursor(0), &mut out, &mut writer)?;
+    bytes += put(&mut out, &writer.finish())?;
     out.flush().map_err(|e| e.to_string())?;
     Ok(ExportSummary { bytes })
 }
@@ -280,14 +412,26 @@ impl Captures {
             let session = Arc::downgrade(session);
             std::thread::spawn(move || {
                 let mut cursor = Cursor(0);
+                let mut writer = Writer::new(format, utc_offset_min);
+                let mut last_data = Instant::now();
+                let mut failed = false;
                 loop {
                     let stopping = stop.load(Ordering::Relaxed);
                     let Some(session) = session.upgrade() else {
                         break;
                     };
-                    let saved = copy_new(&session, cursor, &mut out, format, utc_offset_min)
-                        .and_then(|r| out.flush().map(|()| r).map_err(|e| e.to_string()));
+                    let saved = copy_new(&session, cursor, &mut out, &mut writer);
                     drop(session);
+                    let saved = saved.and_then(|(next, mut bytes)| {
+                        if next != cursor {
+                            last_data = Instant::now();
+                        } else if writer.has_partial() && last_data.elapsed() >= LINE_IDLE {
+                            // The rest of the line is not coming soon.
+                            bytes += put(&mut out, &writer.finish())?;
+                        }
+                        out.flush().map_err(|e| e.to_string())?;
+                        Ok((next, bytes))
+                    });
                     match saved {
                         Ok((next, bytes)) => {
                             cursor = next;
@@ -295,6 +439,7 @@ impl Captures {
                         }
                         Err(e) => {
                             lock(&status).error = Some(e);
+                            failed = true;
                             break;
                         }
                     }
@@ -303,6 +448,16 @@ impl Captures {
                         break;
                     }
                     std::thread::sleep(CAPTURE_POLL);
+                }
+                if !failed {
+                    let rest = writer.finish();
+                    match put(&mut out, &rest).and_then(|n| {
+                        out.flush().map_err(|e| e.to_string())?;
+                        Ok(n)
+                    }) {
+                        Ok(n) => lock(&status).bytes += n,
+                        Err(e) => lock(&status).error = Some(e),
+                    }
                 }
                 lock(&status).active = false;
             })
@@ -366,8 +521,6 @@ impl Captures {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
-
     use serialbot_core::transport::mock::{self, MockDevice};
     use serialbot_core::{ManualClock, SessionId, SessionOptions, SessionState};
 
@@ -441,8 +594,9 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(&log).unwrap(),
             "2026-11-18 18:13:38.123456 -- reset\n\
-             2026-11-18 18:13:38.124456 TX AT\\r\\n\n\
-             2026-11-18 18:13:38.124456 RX OK\\r\\n\\xff\n"
+             2026-11-18 18:13:38.124456 TX AT\n\
+             2026-11-18 18:13:38.124456 RX OK\n\
+             2026-11-18 18:13:38.124456 RX \\xff\n"
         );
         assert!(
             export(&s, &dir.0.join("missing/dir/x.log"), ExportFormat::Log, 0)
@@ -524,7 +678,7 @@ mod tests {
         drop(s);
         wait_until(|| !captures.status(1).active);
         let text = std::fs::read_to_string(dir.0.join("a.log")).unwrap();
-        assert!(text.contains("RX last\\n"), "{text}");
+        assert!(text.contains("RX last\n"), "{text}");
         let (s, _device, _clock) = session();
         assert!(
             captures
@@ -603,7 +757,150 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.starts_with("-- "), "{text}");
         assert!(text.contains("entries were dropped"));
-        assert!(missed_line(3, ExportFormat::Raw).is_empty());
+        assert!(Writer::new(ExportFormat::Raw, 0).missed(3).is_empty());
         drop((s, device));
+    }
+
+    fn data(t: u64, direction: Direction, bytes: &[u8]) -> Entry {
+        Entry {
+            seq: 0,
+            timestamp_us: t,
+            kind: EntryKind::Data {
+                direction,
+                bytes: bytes.to_vec().into(),
+            },
+            actor: serialbot_core::Actor::User,
+        }
+    }
+
+    fn text(out: Vec<u8>) -> String {
+        String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn log_lines_follow_the_devices_lines_not_its_chunks() {
+        let mut w = Writer::new(ExportFormat::Log, 0);
+        assert_eq!(text(w.push(&data(T0, Direction::Rx, b"boot: he"))), "");
+        assert!(w.has_partial());
+        assert_eq!(
+            text(w.push(&data(T0 + 10, Direction::Rx, b"llo\r\nver 1.\xe6\xb8"))),
+            "2026-11-18 10:13:38.123456 RX boot: hello\n",
+            "a line keeps the time of its first byte"
+        );
+        // A character split across chunks is put back together.
+        assert_eq!(
+            text(w.push(&data(
+                T0 + 20,
+                Direction::Rx,
+                b"\xa9\r\n\r\nok\n\tx\x1b\r\n"
+            ))),
+            "2026-11-18 10:13:38.123466 RX ver 1.温\n\
+             2026-11-18 10:13:38.123476 RX\n\
+             2026-11-18 10:13:38.123476 RX ok\n\
+             2026-11-18 10:13:38.123476 RX \\tx\\x1b\n"
+        );
+        assert!(!w.has_partial());
+        // A lone \r is not a line ending.
+        assert_eq!(
+            text(w.push(&data(T0, Direction::Rx, b"50%\r100%\n"))),
+            "2026-11-18 10:13:38.123456 RX 50%\\r100%\n"
+        );
+    }
+
+    #[test]
+    fn sent_and_received_lines_are_kept_apart() {
+        let mut w = Writer::new(ExportFormat::Log, 0);
+        assert_eq!(text(w.push(&data(T0, Direction::Rx, b"tem"))), "");
+        assert_eq!(text(w.push(&data(T0 + 1, Direction::Tx, b"AT"))), "");
+        assert_eq!(
+            text(w.push(&data(T0 + 2, Direction::Rx, b"p=23\n"))),
+            "2026-11-18 10:13:38.123456 RX temp=23\n"
+        );
+        assert_eq!(
+            text(w.push(&data(T0 + 3, Direction::Tx, b"\r\n"))),
+            "2026-11-18 10:13:38.123457 TX AT\n"
+        );
+        // Unfinished lines come out oldest first.
+        w.push(&data(T0 + 9, Direction::Rx, b"b"));
+        w.push(&data(T0 + 8, Direction::Tx, b"a"));
+        assert_eq!(
+            text(w.finish()),
+            "2026-11-18 10:13:38.123464 TX a\n2026-11-18 10:13:38.123465 RX b\n"
+        );
+        assert_eq!(text(w.finish()), "");
+    }
+
+    #[test]
+    fn markers_and_dropped_entries_end_unfinished_lines() {
+        let mut w = Writer::new(ExportFormat::Log, 0);
+        w.push(&data(T0, Direction::Rx, b"half"));
+        let marker = Entry {
+            seq: 1,
+            timestamp_us: T0 + 1,
+            kind: EntryKind::Marker {
+                label: "reset".into(),
+            },
+            actor: serialbot_core::Actor::User,
+        };
+        assert_eq!(
+            text(w.push(&marker)),
+            "2026-11-18 10:13:38.123456 RX half\n2026-11-18 10:13:38.123457 -- reset\n"
+        );
+        w.push(&data(T0, Direction::Rx, b"cut"));
+        assert_eq!(
+            text(w.missed(2)),
+            "2026-11-18 10:13:38.123456 RX cut\n\
+             -- 2 entries were dropped before they could be saved\n"
+        );
+    }
+
+    #[test]
+    fn long_lines_are_cut_at_a_character() {
+        let mut w = Writer::new(ExportFormat::Log, 0);
+        // Exactly MAX_LINE bytes of content and an ending: one line.
+        let mut line = vec![b'a'; MAX_LINE];
+        line.extend(b"\r\n");
+        let out = text(w.push(&data(T0, Direction::Rx, &line)));
+        assert_eq!(out.lines().count(), 1);
+        // One byte more, ending in a three-byte character that would be split.
+        let mut long = vec![b'b'; MAX_LINE - 2];
+        long.extend("温".as_bytes());
+        long.extend(b"cd\n");
+        let out = text(w.push(&data(T0, Direction::Rx, &long)));
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 2, "{out}");
+        assert!(lines[0].ends_with(&format!(" RX {}", "b".repeat(MAX_LINE - 2))));
+        assert!(lines[1].ends_with(" RX 温cd"));
+        // A flood without line endings comes out in pieces as it arrives.
+        let out = text(w.push(&data(T0, Direction::Rx, &vec![b'x'; 3 * MAX_LINE + 5])));
+        assert_eq!(out.lines().count(), 3);
+        assert!(w.has_partial());
+        assert_eq!(
+            cut_at(&[0x80; MAX_LINE + 1]),
+            MAX_LINE,
+            "no character start"
+        );
+    }
+
+    #[test]
+    fn capture_writes_an_unfinished_line_after_a_quiet_second() {
+        let (s, device, _clock) = session();
+        let dir = TempDir::new("capture-idle");
+        let path = dir.0.join("live.log");
+        let captures = Captures::default();
+        captures.start(1, &s, &path, ExportFormat::Log, 0).unwrap();
+        device.send(b"login: ");
+        wait_until(|| s.end() == Cursor(1));
+        std::thread::sleep(CAPTURE_POLL * 3);
+        assert_eq!(captures.status(1).bytes, 0, "the line may go on");
+        wait_until(|| captures.status(1).bytes > 0);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.ends_with(" RX login: \n"), "{text}");
+        // Stopping writes out what is left.
+        device.send(b"root");
+        wait_until(|| s.end() == Cursor(2));
+        captures.stop(1);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.ends_with(" RX root\n"), "{text}");
     }
 }

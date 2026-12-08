@@ -229,7 +229,7 @@ fn saving_to_a_file() {
     r.prefix('l');
     assert!(r.shows("saved"), "{}", r.screen());
     let text = std::fs::read_to_string(&path).unwrap();
-    assert!(text.contains("RX hello\\n"), "{text}");
+    assert!(text.contains("RX hello\n"), "{text}");
     r.type_line("/log /no/such/dir/x.log");
     assert!(r.shows("failed"), "{}", r.screen());
     let _ = std::fs::remove_dir_all(&dir);

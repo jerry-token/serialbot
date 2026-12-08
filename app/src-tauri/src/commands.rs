@@ -1643,8 +1643,8 @@ mod tests {
         app.export_log(1, path, ExportFormat::Log, 0).unwrap();
         let text = std::fs::read_to_string(path).unwrap();
         let lines: Vec<&str> = text.lines().collect();
-        assert!(lines.iter().any(|l| l.ends_with(" TX AT\\r\\n")), "{text}");
-        assert!(lines.iter().any(|l| l.ends_with(" RX OK\\r\\n")), "{text}");
+        assert!(lines.iter().any(|l| l.ends_with(" TX AT")), "{text}");
+        assert!(lines.iter().any(|l| l.ends_with(" RX OK")), "{text}");
         // Each line starts with a local date and time.
         assert!(
             lines.iter().all(|l| l.as_bytes().get(4) == Some(&b'-')),

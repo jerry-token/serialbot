@@ -487,7 +487,7 @@ mod tests {
         device.join().unwrap();
         assert_eq!(ran.code, 0, "{}", ran.err);
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains(" RX hello\\n"), "{text}");
+        assert!(text.contains(" RX hello\n"), "{text}");
         let bad = f.run(&[
             "monitor",
             "mock0",
