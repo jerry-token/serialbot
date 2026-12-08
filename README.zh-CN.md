@@ -324,6 +324,8 @@ cargo run -p serialbot-cli -- mcp serve   # 不带界面，单独运行 MCP 服�
 - 💻 操作系统
 - 🔌 串口芯片型号（CH340 / CP2102 / FT232 / CH9344 …）
 
+常见问题（比如 CH340 开发板掉电时蓝屏）的解决办法见 [常见问题](docs/faq.zh-CN.md)。
+
 其他事情可以发邮件到 [support@aiany.cc](mailto:support@aiany.cc)。
 
 ## 📄 许可证
