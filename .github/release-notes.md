@@ -3,10 +3,12 @@
 
 ### New in this release / 本版新增
 
-- **Readable saved logs / 保存的日志更易读**: the log format now writes one line per line the device sent, timed by its first byte, instead of one line per received chunk with `\r\n` spelled out ([#175](https://github.com/jerry-token/serialbot/issues/175)). The raw format is unchanged.
-  「日志」格式现在按设备输出的行来写，每行的时间是这一行第一个字节到达的时间，不再按收到的数据块拆行、也不再把 `\r\n` 写成文字（[#175](https://github.com/jerry-token/serialbot/issues/175)）。「原始数据」格式不变。
-- **Security update / 安全更新**: SerialBot uses serde_json 1.0.157, which fixes RUSTSEC-2026-0649 and -0650.
-  SerialBot 升级到 serde_json 1.0.157，修复了 RUSTSEC-2026-0649 和 -0650 两条安全公告。
+- **Saved logs read like the screen / 保存的日志和屏幕一致**: lines are saved as the window shows them, in TTY mode as the terminal shows them, without color codes or a shell's line editing ([#179](https://github.com/jerry-token/serialbot/issues/179)). Text is decoded in the window's encoding, so GBK, Big5 or Shift_JIS text is saved as text.
+  日志按窗口显示的样子保存，TTY 模式下按终端显示的效果保存，不再带颜色代码和 shell 编辑命令行时的控制字符（[#179](https://github.com/jerry-token/serialbot/issues/179)）。文本按窗口当前的编码解码，GBK、Big5、Shift_JIS 等编码的文字都能正常保存。
+- **Hex with timestamps / 带时间戳的 HEX**: a new save format keeps every byte sent and received, for binary protocols. The save menu picks it while the hex view is on.
+  新增一种保存格式，收发的每个字节都会保存，适合二进制协议。开着 HEX 显示时，保存菜单默认选它。
+- **EUC-JP**: the encoding list now has EUC-JP for older Japanese devices.
+  编码列表新增 EUC-JP，适合日本的老设备。
 
 ### Downloads / 下载
 
