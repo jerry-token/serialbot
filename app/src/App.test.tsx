@@ -2315,6 +2315,27 @@ describe("App", () => {
     await waitFor(() => expect(screen.getByText(/permission denied/)).toBeInTheDocument());
   });
 
+  it("saves hex with timestamps, by default while the hex view is on", async () => {
+    const { backend, user } = setup();
+    await openPort(user);
+    await user.click(screen.getByLabelText("Hex view"));
+    backend.saveTo = "/home/me/frames.txt";
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByLabelText("Format")).toHaveValue("hex");
+    expect(screen.getByText(/for binary protocols/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save current log…" }));
+    await waitFor(() => expect(backend.exports).toEqual([[1, "/home/me/frames.txt", "hex"]]));
+    expect(backend.lastSaveName).toMatch(/\.txt\|hex$/);
+    // A format chosen by hand stays.
+    await user.selectOptions(screen.getByLabelText("Format"), "log");
+    await user.click(screen.getByLabelText("Hex view"));
+    await user.click(screen.getByLabelText("Hex view"));
+    // Clicking outside closed the menu.
+    expect(screen.queryByLabelText("Format")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByLabelText("Format")).toHaveValue("log");
+  });
+
   it("keeps saving until stopped", async () => {
     const { backend, user } = setup();
     await openPort(user);
@@ -2958,6 +2979,18 @@ describe("Terminal mode", () => {
     return { backend, user, storage };
   }
   const ttyToggle = () => screen.getByRole("button", { name: /^Terminal mode/ });
+
+  it("saves a TTY session's log as the terminal shows it (#179)", async () => {
+    const { backend, user } = setupTty();
+    await openPort(user);
+    await user.click(ttyToggle());
+    backend.saveTo = "/home/me/shell.log";
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByText(/saved as the terminal shows it/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save current log…" }));
+    await waitFor(() => expect(backend.exports).toEqual([[1, "/home/me/shell.log", "terminal"]]));
+    expect(backend.lastSaveName).toMatch(/\.log\|terminal$/);
+  });
 
   it("folds the send box away in TTY mode, and shows it on request (#167)", async () => {
     const { backend, user, storage } = setupTty();

@@ -30,6 +30,7 @@ fn console() -> (Fixture, Console, MockDevice) {
         color: false,
         utc_offset_min: 0,
         protocols: Some(f.config_dir.join("protocols")),
+        log_format: serialbot_jobs::export::ExportFormat::Log,
     };
     let console = Console::new(session, Arc::clone(&f.manager), settings).unwrap();
     (f, console, device)

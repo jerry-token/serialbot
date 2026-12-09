@@ -1249,6 +1249,8 @@ export function App({
               <SaveMenu
                 t={t}
                 enabled={active !== null}
+                tty={activeTty}
+                hexView={hexView}
                 capture={active ? (captures[active.id] ?? null) : null}
                 onExport={exportLog}
                 onStartCapture={startCapture}

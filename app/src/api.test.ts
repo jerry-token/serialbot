@@ -144,6 +144,8 @@ describe("helpers", () => {
     const at = new Date(2026, 10, 18, 9, 5, 7);
     expect(saveFileName("/dev/ttyUSB0", "log", at)).toBe("ttyUSB0_20261118-090507.log");
     expect(saveFileName("COM3", "raw", at)).toBe("COM3_20261118-090507.bin");
+    expect(saveFileName("COM3", "terminal", at)).toBe("COM3_20261118-090507.log");
+    expect(saveFileName("COM3", "hex", at)).toBe("COM3_20261118-090507.txt");
     expect(saveFileName("\\\\.\\COM10", "raw", at)).toBe("COM10_20261118-090507.bin");
     expect(saveFileName("/tmp/my port!", "log", at)).toBe("my_port__20261118-090507.log");
     expect(saveFileName("/", "log", at)).toBe("serial_20261118-090507.log");

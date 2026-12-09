@@ -3,23 +3,33 @@
 //! Saving a session's log to a file: a one-off export of what the log holds
 //! now, or a live capture that keeps appending new entries.
 //!
-//! Two formats:
+//! Formats:
 //! - `raw`: received bytes exactly as they arrived (sent data and markers
 //!   are left out), e.g. to diff a device's output or keep a binary dump.
-//! - `log`: one line per line the device sent (or was sent), with the local
-//!   date and time it started, the direction and the text as a terminal
-//!   shows it. Received and sent bytes are put together into lines
-//!   separately, however the port split them into chunks; `\n` or `\r\n`
-//!   ends a line, and so does a lone `\r` in sent data (the Enter key).
-//!   Within a line, colors and other escape sequences are left out, and
-//!   `\r`, backspace, erasing (`ESC[K`, `ESC[J`) and cursor moves left and
-//!   right act as on a screen, so a shell's line editing leaves only the
-//!   text it shows. Other control characters and bytes that are not valid
-//!   UTF-8 are written as `\xNN`. A line without an ending is written once
-//!   no data has come for about a second (and when the export or capture
-//!   ends); a line longer than 4096 bytes is cut. Markers and notes of
-//!   dropped entries end the unfinished lines before them. Use `raw` for
-//!   the exact bytes.
+//! - `hex`: one line per received or sent chunk, with the local date and
+//!   time, the direction and every byte in hex: lossless, for binary
+//!   protocols.
+//! - `log`: one line per line of text, as the app's text view shows it,
+//!   with the local date and time it started, the direction and the text.
+//!   Received and sent bytes are put together into lines separately,
+//!   however the port split them into chunks; `\r\n`, `\n` and a lone `\r`
+//!   end a line. Colors and other escape sequences are left out; other
+//!   control characters and bytes that are not valid UTF-8 are written as
+//!   `\xNN`.
+//! - `terminal`: like `log`, but each line is written as a terminal shows
+//!   it, for shells (the app's TTY mode). Only `\n` or `\r\n` ends a
+//!   received line (a sent one also ends at a lone `\r`, the Enter key);
+//!   within it `\r`, backspace, erasing (`ESC[K`, `ESC[J`) and cursor
+//!   moves left and right act as on a screen, so a shell's line editing
+//!   leaves only the text it shows.
+//!
+//! In `log` and `terminal`, a line without an ending is written once no
+//! data has come for about a second (and when the export or capture ends),
+//! and a line longer than 4096 bytes is cut. Markers and notes of dropped
+//! entries end the unfinished lines before them. A line that looks like
+//! binary data (bytes that are not valid UTF-8, or control characters text
+//! does not use) is written with every byte escaped (`\r`, `\n`, `\t`,
+//! `\\`, `\xNN`) instead, so no byte is acted on or lost.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -41,8 +51,14 @@ use unicode_width::UnicodeWidthChar;
 pub enum ExportFormat {
     /// Received bytes only, unchanged.
     Raw,
-    /// One readable line per text line, with timestamp and direction.
+    /// One line per text line as the text view shows it, with timestamp
+    /// and direction.
     Log,
+    /// One line per text line as a terminal shows it, with timestamp and
+    /// direction.
+    Terminal,
+    /// One line per chunk in hex, with timestamp and direction.
+    Hex,
 }
 
 /// Payload read from the session per step.
@@ -198,9 +214,25 @@ impl Screen {
     }
 }
 
-/// Renders a line's bytes (without its ending) as a terminal shows them;
-/// see the module documentation.
-pub fn render_line(bytes: &[u8]) -> String {
+/// Whether a line's bytes look like binary data rather than text: bytes
+/// that are not valid UTF-8, or control characters other than tab, line
+/// endings, backspace, bell, escape and delete.
+pub fn looks_binary(bytes: &[u8]) -> bool {
+    has_binary_controls(bytes) || bytes.utf8_chunks().any(|chunk| !chunk.invalid().is_empty())
+}
+
+/// Whether `bytes` hold control bytes that text does not use: below 0x20
+/// other than tab, line endings, backspace, bell and escape. (A chunk can
+/// end inside a character, so only these tell a chunk of binary data.)
+fn has_binary_controls(bytes: &[u8]) -> bool {
+    bytes
+        .iter()
+        .any(|&b| b < 0x20 && !matches!(b, b'\t' | b'\r' | b'\n' | 0x08 | 0x07 | 0x1b))
+}
+
+/// Renders a line's bytes (without its ending) for `log` or, with
+/// `terminal`, as a terminal shows them; see the module documentation.
+pub fn render_text(bytes: &[u8], terminal: bool) -> String {
     #[derive(Clone, Copy)]
     enum Tok {
         Char(char),
@@ -237,7 +269,9 @@ pub fn render_line(bytes: &[u8]) -> String {
                     }
                     if let Some(f) = next(i).filter(|f| ('\x40'..='\x7e').contains(f)) {
                         i += 1;
-                        screen.csi(&params, f);
+                        if terminal {
+                            screen.csi(&params, f);
+                        }
                     }
                 }
                 Some(']') => {
@@ -264,13 +298,13 @@ pub fn render_line(bytes: &[u8]) -> String {
                 }
                 None => {}
             },
-            '\r' => screen.col = 0,
-            '\x08' => screen.col = screen.col.saturating_sub(1),
-            '\x7f' => {
+            '\r' if terminal => screen.col = 0,
+            '\x08' if terminal => screen.col = screen.col.saturating_sub(1),
+            '\x7f' if terminal => {
                 screen.col = screen.col.saturating_sub(1);
                 screen.erase_right();
             }
-            '\x07' => {}
+            '\x07' if terminal => {}
             '\t' => screen.put("\t".to_string(), 1),
             c if c.is_control() => {
                 let mut buf = [0u8; 4];
@@ -287,6 +321,8 @@ pub fn render_line(bytes: &[u8]) -> String {
 struct Partial {
     start_us: u64,
     bytes: Vec<u8>,
+    /// Some of it came in a chunk that looks like binary data.
+    binary: bool,
 }
 
 /// Turns log entries into the bytes of a file of one format. For `log` it
@@ -297,9 +333,9 @@ pub struct Writer {
     utc_offset_min: i32,
     /// Unfinished lines: received, then sent.
     partial: [Option<Partial>; 2],
-    /// The last sent line ended with a lone `\r`, so a `\n` right after it
-    /// belongs to that ending.
-    tx_after_cr: bool,
+    /// The last received / sent line ended with a lone `\r`, so a `\n`
+    /// right after it belongs to that ending.
+    after_cr: [bool; 2],
 }
 
 /// Length of a line's content, without its `\n`, `\r\n` or `\r` ending.
@@ -310,16 +346,16 @@ fn content_len(line: &[u8]) -> usize {
     }
 }
 
-/// Splits `bytes` after each line ending: `\n` or `\r\n`, and in sent data
-/// (`tx`) also a lone `\r`. The last piece may have no ending.
-fn split_lines(bytes: &[u8], tx: bool) -> Vec<&[u8]> {
+/// Splits `bytes` after each line ending: `\n` or `\r\n`, and with
+/// `cr_ends` also a lone `\r`. The last piece may have no ending.
+fn split_lines(bytes: &[u8], cr_ends: bool) -> Vec<&[u8]> {
     let mut pieces = Vec::new();
     let mut start = 0;
     let mut i = 0;
     while i < bytes.len() {
         let end = match bytes[i] {
             b'\n' => Some(i),
-            b'\r' if tx => Some(if bytes.get(i + 1) == Some(&b'\n') {
+            b'\r' if cr_ends => Some(if bytes.get(i + 1) == Some(&b'\n') {
                 i + 1
             } else {
                 i
@@ -361,18 +397,24 @@ impl Writer {
             format,
             utc_offset_min,
             partial: [None, None],
-            tx_after_cr: false,
+            after_cr: [false; 2],
         }
     }
 
-    /// Whether a line is waiting for more data (only in `log`).
+    /// Whether a line is waiting for more data (only in `log` and
+    /// `terminal`).
     pub fn has_partial(&self) -> bool {
         self.partial.iter().any(Option::is_some)
     }
 
-    fn line(&self, start_us: u64, dir: &str, bytes: &[u8], out: &mut Vec<u8>) {
-        let time = format_timestamp(start_us, self.utc_offset_min);
-        let text = render_line(&bytes[..content_len(bytes)]);
+    fn line(&self, p: &Partial, dir: &str, out: &mut Vec<u8>) {
+        let time = format_timestamp(p.start_us, self.utc_offset_min);
+        let content = &p.bytes[..content_len(&p.bytes)];
+        let text = if p.binary || looks_binary(content) {
+            escape(&p.bytes)
+        } else {
+            render_text(content, self.format == ExportFormat::Terminal)
+        };
         let line = if text.is_empty() {
             format!("{time} {dir}\n")
         } else {
@@ -381,8 +423,8 @@ impl Writer {
         out.extend(line.into_bytes());
     }
 
-    /// Bytes `entry` adds to the file. In `log`, finished lines only; the
-    /// rest waits for more data or [`Writer::finish`].
+    /// Bytes `entry` adds to the file. In `log` and `terminal`, finished
+    /// lines only; the rest waits for more data or [`Writer::finish`].
     pub fn push(&mut self, entry: &Entry) -> Vec<u8> {
         let mut out = Vec::new();
         match (self.format, &entry.kind) {
@@ -394,44 +436,65 @@ impl Writer {
                 },
             ) => out.extend_from_slice(bytes),
             (ExportFormat::Raw, _) => {}
-            (ExportFormat::Log, EntryKind::Data { direction, bytes }) => {
+            (ExportFormat::Hex, EntryKind::Data { direction, bytes }) => {
+                let time = format_timestamp(entry.timestamp_us, self.utc_offset_min);
+                let dir = match direction {
+                    Direction::Rx => "RX",
+                    Direction::Tx => "TX",
+                };
+                // A long chunk is cut into lines of MAX_LINE bytes.
+                for part in bytes.chunks(MAX_LINE) {
+                    let mut line = format!("{time} {dir}");
+                    for b in part {
+                        let _ = write!(line, " {b:02X}");
+                    }
+                    line.push('\n');
+                    out.extend(line.into_bytes());
+                }
+            }
+            (ExportFormat::Log | ExportFormat::Terminal, EntryKind::Data { direction, bytes }) => {
                 let (slot, dir) = match direction {
                     Direction::Rx => (0, "RX"),
                     Direction::Tx => (1, "TX"),
                 };
-                let tx = *direction == Direction::Tx;
+                // A chunk of binary data is escaped whole, its \r and \n kept.
+                let binary = has_binary_controls(bytes);
+                // A lone \r ends a line in `log`, and a sent one in `terminal`.
+                let cr_ends =
+                    !binary && (self.format == ExportFormat::Log || *direction == Direction::Tx);
                 let mut bytes: &[u8] = bytes;
-                if tx {
-                    if self.tx_after_cr && bytes.first() == Some(&b'\n') {
-                        bytes = &bytes[1..];
-                    }
-                    if !bytes.is_empty() {
-                        self.tx_after_cr = false;
-                    }
+                if self.after_cr[slot] && !binary && bytes.first() == Some(&b'\n') {
+                    bytes = &bytes[1..];
+                }
+                if !bytes.is_empty() {
+                    self.after_cr[slot] = false;
                 }
                 let mut current = self.partial[slot].take().unwrap_or(Partial {
                     start_us: entry.timestamp_us,
                     bytes: Vec::new(),
+                    binary,
                 });
-                for piece in split_lines(bytes, tx) {
+                for piece in split_lines(bytes, cr_ends) {
                     current.bytes.extend_from_slice(piece);
+                    current.binary |= binary;
                     while content_len(&current.bytes) > MAX_LINE {
                         let at = cut_at(&current.bytes);
                         let rest = current.bytes.split_off(at);
-                        self.line(current.start_us, dir, &current.bytes, &mut out);
+                        self.line(&current, dir, &mut out);
                         current = Partial {
                             start_us: entry.timestamp_us,
                             bytes: rest,
+                            binary: current.binary,
                         };
                     }
-                    if current.bytes.ends_with(b"\n") || (tx && current.bytes.ends_with(b"\r")) {
-                        if tx {
-                            self.tx_after_cr = current.bytes.ends_with(b"\r");
-                        }
-                        self.line(current.start_us, dir, &current.bytes, &mut out);
+                    if current.bytes.ends_with(b"\n") || (cr_ends && current.bytes.ends_with(b"\r"))
+                    {
+                        self.after_cr[slot] = current.bytes.ends_with(b"\r");
+                        self.line(&current, dir, &mut out);
                         current = Partial {
                             start_us: entry.timestamp_us,
                             bytes: Vec::new(),
+                            binary,
                         };
                     }
                 }
@@ -439,7 +502,7 @@ impl Writer {
                     self.partial[slot] = Some(current);
                 }
             }
-            (ExportFormat::Log, EntryKind::Marker { label }) => {
+            (_, EntryKind::Marker { label }) => {
                 out = self.finish();
                 let time = format_timestamp(entry.timestamp_us, self.utc_offset_min);
                 out.extend(format!("{time} -- {}\n", escape(label.as_bytes())).into_bytes());
@@ -453,7 +516,7 @@ impl Writer {
     pub fn missed(&mut self, missed: u64) -> Vec<u8> {
         match self.format {
             ExportFormat::Raw => Vec::new(),
-            ExportFormat::Log => {
+            ExportFormat::Log | ExportFormat::Terminal | ExportFormat::Hex => {
                 let mut out = self.finish();
                 out.extend(
                     format!("-- {missed} entries were dropped before they could be saved\n")
@@ -476,7 +539,7 @@ impl Writer {
         waiting.sort_by_key(|(p, _)| p.start_us);
         let mut out = Vec::new();
         for (p, dir) in waiting {
-            self.line(p.start_us, dir, &p.bytes, &mut out);
+            self.line(&p, dir, &mut out);
         }
         out
     }
@@ -814,6 +877,14 @@ mod tests {
              2026-11-18 18:13:38.124456 RX OK\n\
              2026-11-18 18:13:38.124456 RX \\xff\n"
         );
+        let hex = dir.0.join("out.txt");
+        export(&s, &hex, ExportFormat::Hex, 480).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&hex).unwrap(),
+            "2026-11-18 18:13:38.123456 -- reset\n\
+             2026-11-18 18:13:38.124456 TX 41 54 0D 0A\n\
+             2026-11-18 18:13:38.124456 RX 4F 4B 0D 0A FF\n"
+        );
         assert!(
             export(&s, &dir.0.join("missing/dir/x.log"), ExportFormat::Log, 0)
                 .unwrap_err()
@@ -989,6 +1060,10 @@ mod tests {
         }
     }
 
+    fn render_text_t(bytes: &[u8]) -> String {
+        render_text(bytes, true)
+    }
+
     fn text(out: Vec<u8>) -> String {
         String::from_utf8(out).unwrap()
     }
@@ -1016,9 +1091,15 @@ mod tests {
              2026-11-18 10:13:38.123476 RX \tx\n"
         );
         assert!(!w.has_partial());
-        // A lone \r is not a line ending: the line shows what is left.
+        // A lone \r ends a line, as in the text view.
         assert_eq!(
             text(w.push(&data(T0, Direction::Rx, b"50%\r100%\n"))),
+            "2026-11-18 10:13:38.123456 RX 50%\n2026-11-18 10:13:38.123456 RX 100%\n"
+        );
+        // In a terminal it goes back to the start: the line shows what is left.
+        let mut t = Writer::new(ExportFormat::Terminal, 0);
+        assert_eq!(
+            text(t.push(&data(T0, Direction::Rx, b"50%\r100%\n"))),
             "2026-11-18 10:13:38.123456 RX 100%\n"
         );
     }
@@ -1124,7 +1205,7 @@ mod tests {
     fn log_lines_show_what_a_terminal_shows() {
         // `ls` with colors (#179).
         assert_eq!(
-            render_line(b"\x1b[1;34mbin\x1b[0m   \x1b[1;36minit\x1b[0m"),
+            render_text_t(b"\x1b[1;34mbin\x1b[0m   \x1b[1;36minit\x1b[0m"),
             "bin   init"
         );
         // A shell redrawing its input line while a message arrives.
@@ -1133,36 +1214,36 @@ mod tests {
             line.extend(b"\x1b[J\x08");
         }
         line.extend(b"\x1b[JcdP2P-DEVICE-FOUND");
-        assert_eq!(render_line(&line), "/ # cdP2P-DEVICE-FOUND");
+        assert_eq!(render_text_t(&line), "/ # cdP2P-DEVICE-FOUND");
         // Tab completion: a bell, then the rest of the word.
         assert_eq!(
-            render_line(b"/bin # ./ot\x07\r/bin # ./ota\x1b[Jd\x07"),
+            render_text_t(b"/bin # ./ot\x07\r/bin # ./ota\x1b[Jd\x07"),
             "/bin # ./otad"
         );
         // Erasing to the start, cursor moves, a window title, a charset switch.
-        assert_eq!(render_line(b"abcdef\x1b[3D\x1b[1KX"), "   Xef");
-        assert_eq!(render_line(b"ab\x1b[2Kcd"), "  cd");
-        assert_eq!(render_line(b"a\x1b[3Cb\x1b[2Gc"), "ac  b");
+        assert_eq!(render_text_t(b"abcdef\x1b[3D\x1b[1KX"), "   Xef");
+        assert_eq!(render_text_t(b"ab\x1b[2Kcd"), "  cd");
+        assert_eq!(render_text_t(b"a\x1b[3Cb\x1b[2Gc"), "ac  b");
         assert_eq!(
-            render_line(b"\x1b]0;title\x07x\x1b]2;t\x1b\\y\x1b(Bz"),
+            render_text_t(b"\x1b]0;title\x07x\x1b]2;t\x1b\\y\x1b(Bz"),
             "xyz"
         );
-        assert_eq!(render_line(b"ab\x1b["), "ab", "a cut-off sequence");
-        assert_eq!(render_line(b"\x1b"), "");
+        assert_eq!(render_text_t(b"ab\x1b["), "ab", "a cut-off sequence");
+        assert_eq!(render_text_t(b"\x1b"), "");
         // Wide characters and combining marks.
-        assert_eq!(render_line("温度\x08\x08X".as_bytes()), "温X ");
-        assert_eq!(render_line("温度\x08\x08\x08X".as_bytes()), " X度");
-        assert_eq!(render_line("e\u{301}!".as_bytes()), "e\u{301}!");
-        assert_eq!(render_line("\u{301}a".as_bytes()), "\u{301}a");
+        assert_eq!(render_text_t("温度\x08\x08X".as_bytes()), "温X ");
+        assert_eq!(render_text_t("温度\x08\x08\x08X".as_bytes()), " X度");
+        assert_eq!(render_text_t("e\u{301}!".as_bytes()), "e\u{301}!");
+        assert_eq!(render_text_t("\u{301}a".as_bytes()), "\u{301}a");
         // What a terminal does not show is still written.
-        assert_eq!(render_line(b"a\x00\xff\\b"), "a\\x00\\xff\\b");
-        assert_eq!(render_line("\u{85}".as_bytes()), "\\xc2\\x85");
-        assert_eq!(render_line(b"lsx\x7f"), "ls");
+        assert_eq!(render_text_t(b"a\x00\xff\\b"), "a\\x00\\xff\\b");
+        assert_eq!(render_text_t("\u{85}".as_bytes()), "\\xc2\\x85");
+        assert_eq!(render_text_t(b"lsx\x7f"), "ls");
     }
 
     #[test]
     fn keys_typed_in_a_terminal_make_sent_lines() {
-        let mut w = Writer::new(ExportFormat::Log, 0);
+        let mut w = Writer::new(ExportFormat::Terminal, 0);
         let mut out = String::new();
         // One key per write, as in TTY mode; Enter sends a lone \r.
         for (i, key) in ["l", "s", "x", "\x7f", "\r", "\n", "pwd\r\n", "\x1b[A\r"]
@@ -1185,5 +1266,110 @@ mod tests {
             [&b"a\r"[..], b"b\r\n", b"c\n"]
         );
         assert_eq!(split_lines(b"a\rb", false), [&b"a\rb"[..]]);
+    }
+
+    #[test]
+    fn log_keeps_every_line_of_a_device_that_ends_lines_with_cr() {
+        let mut w = Writer::new(ExportFormat::Log, 0);
+        let mut out = text(w.push(&data(T0, Direction::Rx, b"23.5\r24.1\r")));
+        // A \r\n split across chunks is one ending.
+        out += &text(w.push(&data(T0 + 1, Direction::Rx, b"24.3\r")));
+        out += &text(w.push(&data(T0 + 2, Direction::Rx, b"\n\x1b[32mok\x1b[0m\x08!\n")));
+        assert_eq!(
+            out,
+            "2026-11-18 10:13:38.123456 RX 23.5\n\
+             2026-11-18 10:13:38.123456 RX 24.1\n\
+             2026-11-18 10:13:38.123457 RX 24.3\n\
+             2026-11-18 10:13:38.123458 RX ok\\x08!\n",
+            "colors are left out, a backspace is shown, not acted on"
+        );
+        assert_eq!(render_text(b"a\rb\x07\x7f", false), "a\\rb\\x07\\x7f");
+    }
+
+    #[test]
+    fn binary_lines_are_escaped_not_acted_on() {
+        // A Modbus frame with a CR, a backspace and an ESC byte in it.
+        let frame = b"\x01\x03\x04\x00\x0d\x08\x2a\x5b\x1b\n";
+        assert!(looks_binary(frame));
+        assert!(looks_binary(b"\xff abc"));
+        assert!(!looks_binary(b"\x1b[1;34mbin\x1b[0m\t\x07\x08\x7f\r\n"));
+        for format in [ExportFormat::Log, ExportFormat::Terminal] {
+            let mut w = Writer::new(format, 0);
+            // A text line that ends with \r, then the frame: its \n is kept.
+            let mut out = text(w.push(&data(T0, Direction::Tx, b"go\r")));
+            out += &text(w.push(&data(T0, Direction::Tx, b"\nx")));
+            out += &text(w.finish());
+            assert!(
+                out.ends_with(" TX go\n2026-11-18 10:13:38.123456 TX x\n"),
+                "{out}"
+            );
+            assert_eq!(
+                text(w.push(&data(T0, Direction::Rx, b"ok\r"))),
+                if format == ExportFormat::Log {
+                    "2026-11-18 10:13:38.123456 RX ok\n"
+                } else {
+                    ""
+                },
+            );
+            w.finish();
+            let mut out = text(w.push(&data(T0, Direction::Rx, frame)));
+            out += &text(w.push(&data(T0 + 1, Direction::Rx, b"\x08\n")));
+            out += &text(w.finish());
+            // The backspace after it is text: a terminal acts on it.
+            let last = if format == ExportFormat::Log {
+                " \\x08"
+            } else {
+                ""
+            };
+            assert_eq!(
+                out,
+                format!(
+                    "2026-11-18 10:13:38.123456 RX \\x01\\x03\\x04\\x00\\r\\x08*[\\x1b\\n\n\
+                     2026-11-18 10:13:38.123457 RX{last}\n"
+                ),
+                "{format:?}"
+            );
+        }
+        // A text line with a binary chunk at its end is escaped whole.
+        let mut w = Writer::new(ExportFormat::Log, 0);
+        w.push(&data(T0, Direction::Rx, b"id="));
+        assert_eq!(
+            text(w.push(&data(T0, Direction::Rx, b"\x00\x01\n"))),
+            "2026-11-18 10:13:38.123456 RX id=\\x00\\x01\\n\n"
+        );
+    }
+
+    #[test]
+    fn hex_has_every_byte_with_time_and_direction() {
+        let mut w = Writer::new(ExportFormat::Hex, 480);
+        assert_eq!(
+            text(w.push(&data(T0, Direction::Tx, b"\x01\x03\x00\x00"))),
+            "2026-11-18 18:13:38.123456 TX 01 03 00 00\n"
+        );
+        assert_eq!(
+            text(w.push(&data(T0 + 1, Direction::Rx, b"\x0d\x0a\xff"))),
+            "2026-11-18 18:13:38.123457 RX 0D 0A FF\n"
+        );
+        assert!(!w.has_partial());
+        assert_eq!(text(w.finish()), "");
+        assert!(text(w.missed(1)).contains("1 entries were dropped"));
+        let long = text(w.push(&data(T0, Direction::Rx, &vec![0xab; MAX_LINE + 1])));
+        let lines: Vec<&str> = long.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[1].ends_with(" RX AB"));
+    }
+
+    #[test]
+    fn formats_have_lowercase_names() {
+        for (name, format) in [
+            ("raw", ExportFormat::Raw),
+            ("log", ExportFormat::Log),
+            ("terminal", ExportFormat::Terminal),
+            ("hex", ExportFormat::Hex),
+        ] {
+            let json = format!("\"{name}\"");
+            assert_eq!(serde_json::from_str::<ExportFormat>(&json).unwrap(), format);
+            assert_eq!(serde_json::to_string(&format).unwrap(), json);
+        }
     }
 }
