@@ -3930,6 +3930,7 @@ dependencies = [
  "serde_json",
  "serialbot-core",
  "thiserror 2.0.21",
+ "unicode-width",
 ]
 
 [[package]]
