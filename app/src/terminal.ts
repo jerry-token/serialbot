@@ -71,6 +71,7 @@ export const ENCODINGS: ReadonlyArray<{ label: string; name: string }> = [
   { label: "gb18030", name: "GB18030" },
   { label: "big5", name: "Big5" },
   { label: "shift_jis", name: "Shift_JIS" },
+  { label: "euc-jp", name: "EUC-JP" },
   { label: "euc-kr", name: "EUC-KR" },
   { label: "windows-1252", name: "ASCII / Latin-1" },
 ];

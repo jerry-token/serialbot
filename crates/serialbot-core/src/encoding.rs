@@ -3,7 +3,7 @@
 //! Text encodings for what users type and what devices print.
 //!
 //! Labels follow the WHATWG Encoding Standard (`utf-8`, `gbk`, `gb18030`,
-//! `big5`, `shift_jis`, `euc-kr`, `windows-1252`, ...), the same names the
+//! `big5`, `shift_jis`, `euc-jp`, `euc-kr`, `windows-1252`, ...), the same names the
 //! UI decodes with, so text round-trips between sending and display.
 
 use encoding_rs::Encoding;
@@ -66,6 +66,8 @@ mod tests {
         assert_eq!(encode_text("AT\r\n", "windows-1252").unwrap(), b"AT\r\n");
         assert_eq!(encode_text("中", "big5").unwrap(), [0xa4, 0xa4]);
         assert_eq!(encode_text("ア", "shift_jis").unwrap(), [0x83, 0x41]);
+        assert_eq!(encode_text("テ", "euc-jp").unwrap(), [0xa5, 0xc6]);
+        assert_eq!(encode_text("한", "euc-kr").unwrap(), [0xc7, 0xd1]);
         assert_eq!(encode_text("€", " GB18030 ").unwrap(), [0xa2, 0xe3]);
         assert_eq!(encode_text("😀", "gb18030").unwrap().len(), 4);
     }
