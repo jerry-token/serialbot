@@ -256,7 +256,14 @@ fn pipe(
     let captures = Captures::default();
     if let Some(path) = &args.log {
         captures
-            .start(1, session, path, args.log_format.into(), io.utc_offset_min)
+            .start(
+                1,
+                session,
+                path,
+                args.log_format.into(),
+                &args.encoding,
+                io.utc_offset_min,
+            )
             .map_err(|e| Failure::new(Exit::Usage, e))?;
     }
     let ended = Arc::new(AtomicBool::new(false));

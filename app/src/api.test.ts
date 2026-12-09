@@ -61,8 +61,8 @@ describe("tauriBackend", () => {
     await tauriBackend.mcpStatus();
     await tauriBackend.mcpApply(settings);
     await tauriBackend.mcpRegenerateToken();
-    await tauriBackend.exportLog(1, "/a.log", "log");
-    await tauriBackend.startCapture(1, "/b.bin", "raw");
+    await tauriBackend.exportLog(1, "/a.log", "log", "gbk");
+    await tauriBackend.startCapture(1, "/b.bin", "raw", "utf-8");
     await tauriBackend.stopCapture(1);
     await tauriBackend.captureStatus(1);
     await tauriBackend.startRepeat(1, new Uint8Array([7]), 100, null);
@@ -86,8 +86,14 @@ describe("tauriBackend", () => {
       ["mcp_status"],
       ["mcp_apply", { settings }],
       ["mcp_regenerate_token"],
-      ["export_log", { id: 1, path: "/a.log", format: "log", utcOffsetMin: utcOffsetMin() }],
-      ["start_capture", { id: 1, path: "/b.bin", format: "raw", utcOffsetMin: utcOffsetMin() }],
+      [
+        "export_log",
+        { id: 1, path: "/a.log", format: "log", encoding: "gbk", utcOffsetMin: utcOffsetMin() },
+      ],
+      [
+        "start_capture",
+        { id: 1, path: "/b.bin", format: "raw", encoding: "utf-8", utcOffsetMin: utcOffsetMin() },
+      ],
       ["stop_capture", { id: 1 }],
       ["capture_status", { id: 1 }],
       ["start_repeat", { id: 1, data: [7], intervalMs: 100, count: null }],

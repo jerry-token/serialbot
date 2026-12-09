@@ -149,9 +149,11 @@ mod ipc {
         id: u32,
         path: String,
         format: ExportFormat,
+        encoding: Option<String>,
         utc_offset_min: i32,
     ) -> Result<ExportSummary, String> {
-        state.export_log(id, &path, format, utc_offset_min)
+        let encoding = encoding.as_deref().unwrap_or("utf-8");
+        state.export_log(id, &path, format, encoding, utc_offset_min)
     }
 
     #[tauri::command(async)]
@@ -160,9 +162,11 @@ mod ipc {
         id: u32,
         path: String,
         format: ExportFormat,
+        encoding: Option<String>,
         utc_offset_min: i32,
     ) -> Result<CaptureStatus, String> {
-        state.start_capture(id, &path, format, utc_offset_min)
+        let encoding = encoding.as_deref().unwrap_or("utf-8");
+        state.start_capture(id, &path, format, encoding, utc_offset_min)
     }
 
     #[tauri::command(async)]

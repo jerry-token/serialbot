@@ -69,7 +69,14 @@ pub fn run(
     let session = open(manager, &args.port, s)?;
     let captures = Captures::default();
     if let Some(path) = &args.log
-        && let Err(e) = captures.start(1, &session, path, args.log_format.into(), utc_offset_min)
+        && let Err(e) = captures.start(
+            1,
+            &session,
+            path,
+            args.log_format.into(),
+            &args.encoding,
+            utc_offset_min,
+        )
     {
         let _ = manager.remove(session.id());
         return Err(Failure::new(Exit::Usage, e));
@@ -507,6 +514,34 @@ mod tests {
         assert_eq!(ran.code, 0, "{}", ran.err);
         let text = std::fs::read_to_string(&hex).unwrap();
         assert!(text.contains(" RX 68 69 0A\n"), "{text}");
+        let gbk = dir.join("gbk.log");
+        let h = Fixture::new();
+        let device = feed(&h, &[b"\xce\xc2\xb6\xc8\n"]);
+        let ran = h.run(&[
+            "monitor",
+            "mock0",
+            "--log",
+            gbk.to_str().unwrap(),
+            "--encoding",
+            "gbk",
+            // The screen in hex: the test reads it as UTF-8.
+            "--hex",
+            "--duration",
+            "300ms",
+        ]);
+        device.join().unwrap();
+        assert_eq!(ran.code, 0, "{}", ran.err);
+        let text = std::fs::read_to_string(&gbk).unwrap();
+        assert!(text.contains(" RX 温度\n"), "{text}");
+        let ran = h.run(&[
+            "monitor",
+            "mock0",
+            "--log",
+            gbk.to_str().unwrap(),
+            "--encoding",
+            "nope",
+        ]);
+        assert!(ran.err.contains("unknown encoding"), "{}", ran.err);
         let bad = f.run(&[
             "monitor",
             "mock0",

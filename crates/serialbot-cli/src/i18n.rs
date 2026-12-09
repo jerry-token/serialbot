@@ -567,6 +567,10 @@ static EN: Strings = Strings {
             "Also save everything to this file, with timestamps",
         ),
         (
+            "monitor.encoding",
+            "Text encoding the device uses (utf-8, gbk, gb18030, big5…), for --log",
+        ),
+        (
             "monitor.log_format",
             "How --log writes: log (lines of text), terminal (lines as a terminal shows them, for shells), hex (every byte, for binary protocols) or raw (received bytes only)",
         ),
@@ -901,6 +905,10 @@ static ZH: Strings = Strings {
         ("monitor.hex", "以 HEX 显示字节"),
         ("monitor.time", "每行开头加上本地时间"),
         ("monitor.log", "同时把全部内容带时间戳保存到这个文件"),
+        (
+            "monitor.encoding",
+            "设备使用的文字编码（utf-8、gbk、gb18030、big5…），用于 --log",
+        ),
         (
             "monitor.log_format",
             "--log 的保存格式：log（文本行）、terminal（按终端显示的效果，适合 shell）、hex（每个字节，适合二进制协议）或 raw（只存收到的原始字节）",

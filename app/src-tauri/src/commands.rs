@@ -658,10 +658,17 @@ impl AppState {
         id: u32,
         path: &str,
         format: ExportFormat,
+        encoding: &str,
         utc_offset_min: i32,
     ) -> Result<ExportSummary, String> {
         let session = self.manager.get(SessionId(id)).map_err(|e| e.to_string())?;
-        crate::export::export(&session, std::path::Path::new(path), format, utc_offset_min)
+        crate::export::export(
+            &session,
+            std::path::Path::new(path),
+            format,
+            encoding,
+            utc_offset_min,
+        )
     }
 
     /// Starts saving the session's log to `path` as it grows, beginning
@@ -671,6 +678,7 @@ impl AppState {
         id: u32,
         path: &str,
         format: ExportFormat,
+        encoding: &str,
         utc_offset_min: i32,
     ) -> Result<CaptureStatus, String> {
         let session = self.manager.get(SessionId(id)).map_err(|e| e.to_string())?;
@@ -679,6 +687,7 @@ impl AppState {
             &session,
             std::path::Path::new(path),
             format,
+            encoding,
             utc_offset_min,
         )
     }
@@ -1532,11 +1541,14 @@ mod tests {
         let path = dir.0.join("x.bin");
         let path = path.to_str().unwrap();
         assert!(
-            app.export_log(1, path, ExportFormat::Raw, 0)
+            app.export_log(1, path, ExportFormat::Raw, "utf-8", 0)
                 .unwrap_err()
                 .contains("no session")
         );
-        assert!(app.start_capture(1, path, ExportFormat::Raw, 0).is_err());
+        assert!(
+            app.start_capture(1, path, ExportFormat::Raw, "utf-8", 0)
+                .is_err()
+        );
         app.open(&request("mock0")).unwrap();
         devices.lock().unwrap()["mock0"].send(b"hi");
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -1545,12 +1557,14 @@ mod tests {
             std::thread::sleep(Duration::from_millis(2));
         }
         assert_eq!(
-            app.export_log(1, path, ExportFormat::Raw, 0).unwrap().bytes,
+            app.export_log(1, path, ExportFormat::Raw, "utf-8", 0)
+                .unwrap()
+                .bytes,
             2
         );
         let live = dir.0.join("live.bin");
         assert!(
-            app.start_capture(1, live.to_str().unwrap(), ExportFormat::Raw, 0)
+            app.start_capture(1, live.to_str().unwrap(), ExportFormat::Raw, "utf-8", 0)
                 .unwrap()
                 .active
         );
@@ -1603,7 +1617,7 @@ mod tests {
         app.start_repeat(1, b"r".to_vec(), 60_000, None).unwrap();
         app.send_file(1, fw.to_str().unwrap(), 1, 60_000, None)
             .unwrap();
-        app.start_capture(1, live.to_str().unwrap(), ExportFormat::Raw, 0)
+        app.start_capture(1, live.to_str().unwrap(), ExportFormat::Raw, "utf-8", 0)
             .unwrap();
         devices.lock().unwrap()["mock0"].send(b"one ");
         wait_until(|| app.capture_status(1).bytes >= 4);
@@ -1640,11 +1654,29 @@ mod tests {
                 .iter()
                 .any(|e| e.data == b"OK\r\n")
         });
-        app.export_log(1, path, ExportFormat::Log, 0).unwrap();
+        app.export_log(1, path, ExportFormat::Log, "utf-8", 0)
+            .unwrap();
         let text = std::fs::read_to_string(path).unwrap();
         let lines: Vec<&str> = text.lines().collect();
         assert!(lines.iter().any(|l| l.ends_with(" TX AT")), "{text}");
         assert!(lines.iter().any(|l| l.ends_with(" RX OK")), "{text}");
+        // Text in the encoding the window shows it in (#179 follow-up).
+        devices.lock().unwrap()["mock0"].send(b"\xce\xc2\xb6\xc8\r\n");
+        wait_until(|| {
+            app.read(1, 0, 16)
+                .unwrap()
+                .entries
+                .iter()
+                .any(|e| e.data.ends_with(b"\xc8\r\n"))
+        });
+        app.export_log(1, path, ExportFormat::Log, "gbk", 0)
+            .unwrap();
+        let text = std::fs::read_to_string(path).unwrap();
+        assert!(text.ends_with(" RX 温度\n"), "{text}");
+        assert!(
+            app.export_log(1, path, ExportFormat::Log, "nope", 0)
+                .is_err()
+        );
         // Each line starts with a local date and time.
         assert!(
             lines.iter().all(|l| l.as_bytes().get(4) == Some(&b'-')),

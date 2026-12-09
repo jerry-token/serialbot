@@ -883,7 +883,7 @@ export function App({
     if (!active) return null;
     const path = await backend.chooseSaveFile(saveFileName(active.port, format), format);
     if (!path) return null;
-    const { bytes } = await backend.exportLog(active.id, path, format);
+    const { bytes } = await backend.exportLog(active.id, path, format, encoding);
     return t.saved(formatBytes(bytes), path);
   };
 
@@ -892,7 +892,7 @@ export function App({
     const id = active.id;
     const path = await backend.chooseSaveFile(saveFileName(active.port, format), format);
     if (!path) return null;
-    const status = await backend.startCapture(id, path, format);
+    const status = await backend.startCapture(id, path, format, encoding);
     setCaptures((all) => ({ ...all, [id]: status }));
     return null;
   };

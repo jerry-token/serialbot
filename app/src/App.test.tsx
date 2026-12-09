@@ -261,13 +261,16 @@ class FakeBackend implements Backend {
   }
   lastSaveName = "";
 
-  async exportLog(id: number, path: string, format: ExportFormat) {
+  async exportLog(id: number, path: string, format: ExportFormat, encoding: string) {
     if (this.failExport) throw this.failExport;
     this.exports.push([id, path, format]);
+    this.exportEncodings.push(encoding);
     return { bytes: 2048 };
   }
 
-  async startCapture(_id: number, path: string, _format: ExportFormat) {
+  exportEncodings: string[] = [];
+
+  async startCapture(_id: number, path: string, _format: ExportFormat, _encoding: string) {
     this.capture = { active: true, path, bytes: 0, error: null };
     return this.capture;
   }
@@ -2334,6 +2337,16 @@ describe("App", () => {
     expect(screen.queryByLabelText("Format")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.getByLabelText("Format")).toHaveValue("log");
+  });
+
+  it("saves text in the encoding it is shown in", async () => {
+    const { backend, user } = setup();
+    await openPort(user);
+    await user.click(screen.getByRole("button", { name: "Display settings" }));
+    await user.selectOptions(screen.getByLabelText("Encoding"), "gbk");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save current log…" }));
+    await waitFor(() => expect(backend.exportEncodings).toEqual(["gbk"]));
   });
 
   it("keeps saving until stopped", async () => {
