@@ -7,14 +7,19 @@
 //! - `raw`: received bytes exactly as they arrived (sent data and markers
 //!   are left out), e.g. to diff a device's output or keep a binary dump.
 //! - `log`: one line per line the device sent (or was sent), with the local
-//!   date and time it started, the direction and the text. Received and
-//!   sent bytes are put together into lines separately, however the port
-//!   split them into chunks; the line ending (`\n` or `\r\n`) ends the
-//!   line. Other control characters and bytes that are not valid UTF-8 are
-//!   escaped (`\r`, `\t`, `\\`, `\xNN`). A line without an ending is
-//!   written once no data has come for about a second (and when the export
-//!   or capture ends); a line longer than 4096 bytes is cut. Markers and
-//!   notes of dropped entries end the unfinished lines before them.
+//!   date and time it started, the direction and the text as a terminal
+//!   shows it. Received and sent bytes are put together into lines
+//!   separately, however the port split them into chunks; `\n` or `\r\n`
+//!   ends a line, and so does a lone `\r` in sent data (the Enter key).
+//!   Within a line, colors and other escape sequences are left out, and
+//!   `\r`, backspace, erasing (`ESC[K`, `ESC[J`) and cursor moves left and
+//!   right act as on a screen, so a shell's line editing leaves only the
+//!   text it shows. Other control characters and bytes that are not valid
+//!   UTF-8 are written as `\xNN`. A line without an ending is written once
+//!   no data has come for about a second (and when the export or capture
+//!   ends); a line longer than 4096 bytes is cut. Markers and notes of
+//!   dropped entries end the unfinished lines before them. Use `raw` for
+//!   the exact bytes.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -28,6 +33,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serialbot_core::{Cursor, Direction, Entry, EntryKind, Session};
+use unicode_width::UnicodeWidthChar;
 
 /// File format of an export or capture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -112,6 +118,170 @@ pub fn escape(bytes: &[u8]) -> String {
     out
 }
 
+/// One cell of a rendered line: the text drawn there, empty for the right
+/// half of a wide character.
+type Cell = String;
+
+/// A line being drawn as a terminal would: its cells and the cursor.
+#[derive(Debug, Default)]
+struct Screen {
+    cells: Vec<Cell>,
+    col: usize,
+}
+
+impl Screen {
+    /// Draws `text` of `width` columns at the cursor and moves past it.
+    fn put(&mut self, text: String, width: usize) {
+        if width == 0 {
+            // A combining mark joins the character before it.
+            match self.col.checked_sub(1).and_then(|i| self.cells.get_mut(i)) {
+                Some(cell) => cell.push_str(&text),
+                None => self.put(text, 1),
+            }
+            return;
+        }
+        if self.cells.len() < self.col + width {
+            self.cells.resize(self.col + width, " ".to_string());
+        }
+        // Half of a wide character that is drawn over becomes a space.
+        if self.cells[self.col].is_empty() && self.col > 0 {
+            self.cells[self.col - 1] = " ".to_string();
+        }
+        if self
+            .cells
+            .get(self.col + width)
+            .is_some_and(String::is_empty)
+        {
+            self.cells[self.col + width] = " ".to_string();
+        }
+        self.cells[self.col] = text;
+        for cell in &mut self.cells[self.col + 1..self.col + width] {
+            cell.clear();
+        }
+        self.col += width;
+    }
+
+    /// Erases from the cursor to the end of the line.
+    fn erase_right(&mut self) {
+        self.cells.truncate(self.col);
+    }
+
+    /// Erases from the start of the line to the cursor.
+    fn erase_left(&mut self) {
+        let end = (self.col + 1).min(self.cells.len());
+        for cell in &mut self.cells[..end] {
+            *cell = " ".to_string();
+        }
+    }
+
+    /// Applies a CSI sequence with `params` and `final_byte`; ones that do
+    /// not change the text on the line (colors, modes…) are ignored.
+    fn csi(&mut self, params: &str, final_byte: char) {
+        let first = params.split(';').next().unwrap_or("");
+        let n = first.parse::<usize>().unwrap_or(0);
+        let count = n.max(1);
+        match final_byte {
+            'K' | 'J' => match n {
+                0 => self.erase_right(),
+                1 => self.erase_left(),
+                _ => self.cells.clear(),
+            },
+            'C' => self.col += count,
+            'D' => self.col = self.col.saturating_sub(count),
+            'G' => self.col = count - 1,
+            _ => {}
+        }
+    }
+
+    fn text(self) -> String {
+        self.cells.concat()
+    }
+}
+
+/// Renders a line's bytes (without its ending) as a terminal shows them;
+/// see the module documentation.
+pub fn render_line(bytes: &[u8]) -> String {
+    #[derive(Clone, Copy)]
+    enum Tok {
+        Char(char),
+        Byte(u8),
+    }
+    let mut toks = Vec::with_capacity(bytes.len());
+    for chunk in bytes.utf8_chunks() {
+        toks.extend(chunk.valid().chars().map(Tok::Char));
+        toks.extend(chunk.invalid().iter().map(|&b| Tok::Byte(b)));
+    }
+    let mut screen = Screen::default();
+    let mut i = 0;
+    let next = |i: usize| match toks.get(i) {
+        Some(Tok::Char(c)) => Some(*c),
+        _ => None,
+    };
+    while let Some(&tok) = toks.get(i) {
+        i += 1;
+        let c = match tok {
+            Tok::Byte(b) => {
+                screen.put(format!("\\x{b:02x}"), 1);
+                continue;
+            }
+            Tok::Char(c) => c,
+        };
+        match c {
+            '\x1b' => match next(i) {
+                Some('[') => {
+                    i += 1;
+                    let mut params = String::new();
+                    while let Some(p) = next(i).filter(|p| ('\x20'..='\x3f').contains(p)) {
+                        params.push(p);
+                        i += 1;
+                    }
+                    if let Some(f) = next(i).filter(|f| ('\x40'..='\x7e').contains(f)) {
+                        i += 1;
+                        screen.csi(&params, f);
+                    }
+                }
+                Some(']') => {
+                    // An OSC string (a window title…) ends with BEL or ESC \.
+                    i += 1;
+                    while let Some(&t) = toks.get(i) {
+                        i += 1;
+                        match t {
+                            Tok::Char('\x07') => break,
+                            Tok::Char('\x1b') if next(i) == Some('\\') => {
+                                i += 1;
+                                break;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Some(_) => {
+                    // ESC, any intermediates, then one final character.
+                    while next(i).is_some_and(|p| ('\x20'..='\x2f').contains(&p)) {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                None => {}
+            },
+            '\r' => screen.col = 0,
+            '\x08' => screen.col = screen.col.saturating_sub(1),
+            '\x7f' => {
+                screen.col = screen.col.saturating_sub(1);
+                screen.erase_right();
+            }
+            '\x07' => {}
+            '\t' => screen.put("\t".to_string(), 1),
+            c if c.is_control() => {
+                let mut buf = [0u8; 4];
+                screen.put(escape(c.encode_utf8(&mut buf).as_bytes()), 1);
+            }
+            c => screen.put(c.to_string(), UnicodeWidthChar::width(c).unwrap_or(0)),
+        }
+    }
+    screen.text()
+}
+
 /// A line being put together: when it started and its bytes so far.
 #[derive(Debug)]
 struct Partial {
@@ -127,14 +297,46 @@ pub struct Writer {
     utc_offset_min: i32,
     /// Unfinished lines: received, then sent.
     partial: [Option<Partial>; 2],
+    /// The last sent line ended with a lone `\r`, so a `\n` right after it
+    /// belongs to that ending.
+    tx_after_cr: bool,
 }
 
-/// Length of a line's content, without its `\n` or `\r\n` ending.
+/// Length of a line's content, without its `\n`, `\r\n` or `\r` ending.
 fn content_len(line: &[u8]) -> usize {
     match line {
-        [rest @ .., b'\r', b'\n'] | [rest @ .., b'\n'] => rest.len(),
+        [rest @ .., b'\r', b'\n'] | [rest @ .., b'\n' | b'\r'] => rest.len(),
         _ => line.len(),
     }
+}
+
+/// Splits `bytes` after each line ending: `\n` or `\r\n`, and in sent data
+/// (`tx`) also a lone `\r`. The last piece may have no ending.
+fn split_lines(bytes: &[u8], tx: bool) -> Vec<&[u8]> {
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        let end = match bytes[i] {
+            b'\n' => Some(i),
+            b'\r' if tx => Some(if bytes.get(i + 1) == Some(&b'\n') {
+                i + 1
+            } else {
+                i
+            }),
+            _ => None,
+        };
+        if let Some(end) = end {
+            pieces.push(&bytes[start..=end]);
+            start = end + 1;
+            i = end;
+        }
+        i += 1;
+    }
+    if start < bytes.len() {
+        pieces.push(&bytes[start..]);
+    }
+    pieces
 }
 
 /// Where to cut a line that is too long: at most `MAX_LINE` bytes, moved
@@ -159,6 +361,7 @@ impl Writer {
             format,
             utc_offset_min,
             partial: [None, None],
+            tx_after_cr: false,
         }
     }
 
@@ -169,7 +372,7 @@ impl Writer {
 
     fn line(&self, start_us: u64, dir: &str, bytes: &[u8], out: &mut Vec<u8>) {
         let time = format_timestamp(start_us, self.utc_offset_min);
-        let text = escape(&bytes[..content_len(bytes)]);
+        let text = render_line(&bytes[..content_len(bytes)]);
         let line = if text.is_empty() {
             format!("{time} {dir}\n")
         } else {
@@ -196,11 +399,21 @@ impl Writer {
                     Direction::Rx => (0, "RX"),
                     Direction::Tx => (1, "TX"),
                 };
+                let tx = *direction == Direction::Tx;
+                let mut bytes: &[u8] = bytes;
+                if tx {
+                    if self.tx_after_cr && bytes.first() == Some(&b'\n') {
+                        bytes = &bytes[1..];
+                    }
+                    if !bytes.is_empty() {
+                        self.tx_after_cr = false;
+                    }
+                }
                 let mut current = self.partial[slot].take().unwrap_or(Partial {
                     start_us: entry.timestamp_us,
                     bytes: Vec::new(),
                 });
-                for piece in bytes.split_inclusive(|&b| b == b'\n') {
+                for piece in split_lines(bytes, tx) {
                     current.bytes.extend_from_slice(piece);
                     while content_len(&current.bytes) > MAX_LINE {
                         let at = cut_at(&current.bytes);
@@ -211,7 +424,10 @@ impl Writer {
                             bytes: rest,
                         };
                     }
-                    if current.bytes.ends_with(b"\n") {
+                    if current.bytes.ends_with(b"\n") || (tx && current.bytes.ends_with(b"\r")) {
+                        if tx {
+                            self.tx_after_cr = current.bytes.ends_with(b"\r");
+                        }
                         self.line(current.start_us, dir, &current.bytes, &mut out);
                         current = Partial {
                             start_us: entry.timestamp_us,
@@ -797,13 +1013,13 @@ mod tests {
             "2026-11-18 10:13:38.123466 RX ver 1.温\n\
              2026-11-18 10:13:38.123476 RX\n\
              2026-11-18 10:13:38.123476 RX ok\n\
-             2026-11-18 10:13:38.123476 RX \\tx\\x1b\n"
+             2026-11-18 10:13:38.123476 RX \tx\n"
         );
         assert!(!w.has_partial());
-        // A lone \r is not a line ending.
+        // A lone \r is not a line ending: the line shows what is left.
         assert_eq!(
             text(w.push(&data(T0, Direction::Rx, b"50%\r100%\n"))),
-            "2026-11-18 10:13:38.123456 RX 50%\\r100%\n"
+            "2026-11-18 10:13:38.123456 RX 100%\n"
         );
     }
 
@@ -902,5 +1118,72 @@ mod tests {
         captures.stop(1);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.ends_with(" RX root\n"), "{text}");
+    }
+
+    #[test]
+    fn log_lines_show_what_a_terminal_shows() {
+        // `ls` with colors (#179).
+        assert_eq!(
+            render_line(b"\x1b[1;34mbin\x1b[0m   \x1b[1;36minit\x1b[0m"),
+            "bin   init"
+        );
+        // A shell redrawing its input line while a message arrives.
+        let mut line = b"/c u\r/ #  cd /c usr/".to_vec();
+        for _ in 0..11 {
+            line.extend(b"\x1b[J\x08");
+        }
+        line.extend(b"\x1b[JcdP2P-DEVICE-FOUND");
+        assert_eq!(render_line(&line), "/ # cdP2P-DEVICE-FOUND");
+        // Tab completion: a bell, then the rest of the word.
+        assert_eq!(
+            render_line(b"/bin # ./ot\x07\r/bin # ./ota\x1b[Jd\x07"),
+            "/bin # ./otad"
+        );
+        // Erasing to the start, cursor moves, a window title, a charset switch.
+        assert_eq!(render_line(b"abcdef\x1b[3D\x1b[1KX"), "   Xef");
+        assert_eq!(render_line(b"ab\x1b[2Kcd"), "  cd");
+        assert_eq!(render_line(b"a\x1b[3Cb\x1b[2Gc"), "ac  b");
+        assert_eq!(
+            render_line(b"\x1b]0;title\x07x\x1b]2;t\x1b\\y\x1b(Bz"),
+            "xyz"
+        );
+        assert_eq!(render_line(b"ab\x1b["), "ab", "a cut-off sequence");
+        assert_eq!(render_line(b"\x1b"), "");
+        // Wide characters and combining marks.
+        assert_eq!(render_line("温度\x08\x08X".as_bytes()), "温X ");
+        assert_eq!(render_line("温度\x08\x08\x08X".as_bytes()), " X度");
+        assert_eq!(render_line("e\u{301}!".as_bytes()), "e\u{301}!");
+        assert_eq!(render_line("\u{301}a".as_bytes()), "\u{301}a");
+        // What a terminal does not show is still written.
+        assert_eq!(render_line(b"a\x00\xff\\b"), "a\\x00\\xff\\b");
+        assert_eq!(render_line("\u{85}".as_bytes()), "\\xc2\\x85");
+        assert_eq!(render_line(b"lsx\x7f"), "ls");
+    }
+
+    #[test]
+    fn keys_typed_in_a_terminal_make_sent_lines() {
+        let mut w = Writer::new(ExportFormat::Log, 0);
+        let mut out = String::new();
+        // One key per write, as in TTY mode; Enter sends a lone \r.
+        for (i, key) in ["l", "s", "x", "\x7f", "\r", "\n", "pwd\r\n", "\x1b[A\r"]
+            .iter()
+            .enumerate()
+        {
+            out += &text(w.push(&data(T0 + i as u64, Direction::Tx, key.as_bytes())));
+        }
+        assert_eq!(
+            out,
+            "2026-11-18 10:13:38.123456 TX ls\n\
+             2026-11-18 10:13:38.123462 TX pwd\n\
+             2026-11-18 10:13:38.123463 TX\n",
+            "the \\n after a \\r belongs to it"
+        );
+        // Received data still ends lines at \n only.
+        assert_eq!(text(w.push(&data(T0, Direction::Rx, b"50%\r"))), "");
+        assert_eq!(
+            split_lines(b"a\rb\r\nc\n", true),
+            [&b"a\r"[..], b"b\r\n", b"c\n"]
+        );
+        assert_eq!(split_lines(b"a\rb", false), [&b"a\rb"[..]]);
     }
 }
