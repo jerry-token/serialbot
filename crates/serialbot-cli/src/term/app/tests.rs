@@ -37,6 +37,7 @@ fn settings() -> Settings {
         color: false,
         utc_offset_min: 0,
         protocols: None,
+        log_format: serialbot_jobs::export::ExportFormat::Log,
     }
 }
 

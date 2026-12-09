@@ -11,6 +11,10 @@ interface Props {
   t: Strings;
   /** Disabled when no session is selected. */
   enabled: boolean;
+  /** The session is in TTY mode: logs are saved as the terminal shows them. */
+  tty: boolean;
+  /** Hex view is on: the format starts as hex. */
+  hexView: boolean;
   capture: CaptureStatus | null;
   /** Each returns a message to show, or null (e.g. the dialog was cancelled). */
   onExport: (format: ExportFormat) => Promise<string | null>;
@@ -18,9 +22,24 @@ interface Props {
   onStopCapture: () => Promise<string | null>;
 }
 
+/** The formats offered; "log" becomes "terminal" for a session in TTY mode. */
+type Choice = "log" | "hex" | "raw";
+
 /** Saving the selected session's log: once, or continuously. */
-export function SaveMenu({ t, enabled, capture, onExport, onStartCapture, onStopCapture }: Props) {
-  const [format, setFormat] = useState<ExportFormat>("log");
+export function SaveMenu({
+  t,
+  enabled,
+  tty,
+  hexView,
+  capture,
+  onExport,
+  onStartCapture,
+  onStopCapture,
+}: Props) {
+  // Until a format is chosen, it follows the view: hex for hex data.
+  const [chosen, setChosen] = useState<Choice | null>(null);
+  const choice: Choice = chosen ?? (hexView ? "hex" : "log");
+  const format: ExportFormat = choice === "log" && tty ? "terminal" : choice;
   const [note, setNote] = useState<string | null>(null);
   const active = capture?.active === true;
   const run = (action: () => Promise<string | null>) => {
@@ -39,14 +58,17 @@ export function SaveMenu({ t, enabled, capture, onExport, onStartCapture, onStop
         {t.saveFormat}
         <select
           aria-label={t.saveFormat}
-          value={format}
+          value={choice}
           disabled={active}
-          onChange={(e) => setFormat(e.target.value as ExportFormat)}
+          onChange={(e) => setChosen(e.target.value as Choice)}
         >
           <option value="log">{t.formatLog}</option>
+          <option value="hex">{t.formatHex}</option>
           <option value="raw">{t.formatRaw}</option>
         </select>
       </label>
+      {choice === "log" && tty && <span className="muted capture-path">{t.formatLogTty}</span>}
+      {choice === "hex" && <span className="muted capture-path">{t.formatHexHint}</span>}
       <div className="popover-stack">
         <button type="button" disabled={!enabled} onClick={() => run(() => onExport(format))}>
           {t.exportNow}

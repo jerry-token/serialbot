@@ -105,6 +105,7 @@ pub fn prepare(args: &TuiArgs, manager: &Arc<SessionManager>, env: &Env) -> Resu
             color: env.color,
             utc_offset_min: env.utc_offset_min,
             protocols: env.protocols_dir.clone(),
+            log_format: serialbot_jobs::export::ExportFormat::Log,
         },
         hex: args.hex,
         time: args.time,

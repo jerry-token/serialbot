@@ -12,7 +12,7 @@ use serialbot_core::log::{Cursor, Direction, Entry, EntryKind};
 use serialbot_core::session::{Session, SessionState};
 use serialbot_core::{SessionManager, hex};
 use serialbot_decode::{Decoder, Frame, Status};
-use serialbot_jobs::export::{Captures, ExportFormat, format_timestamp};
+use serialbot_jobs::export::{Captures, format_timestamp};
 
 use crate::Failure;
 use crate::args::MonitorArgs;
@@ -69,7 +69,7 @@ pub fn run(
     let session = open(manager, &args.port, s)?;
     let captures = Captures::default();
     if let Some(path) = &args.log
-        && let Err(e) = captures.start(1, &session, path, ExportFormat::Log, utc_offset_min)
+        && let Err(e) = captures.start(1, &session, path, args.log_format.into(), utc_offset_min)
     {
         let _ = manager.remove(session.id());
         return Err(Failure::new(Exit::Usage, e));
@@ -488,6 +488,25 @@ mod tests {
         assert_eq!(ran.code, 0, "{}", ran.err);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains(" RX hello\n"), "{text}");
+        let hex = dir.join("session.txt");
+        let g = Fixture::new();
+        let device = feed(&g, &[b"hi\n"]);
+        let ran = g.run(&[
+            "monitor",
+            "mock0",
+            "--log",
+            hex.to_str().unwrap(),
+            "--log-format",
+            "hex",
+            "--until",
+            "hi",
+            "--duration",
+            "5s",
+        ]);
+        device.join().unwrap();
+        assert_eq!(ran.code, 0, "{}", ran.err);
+        let text = std::fs::read_to_string(&hex).unwrap();
+        assert!(text.contains(" RX 68 69 0A\n"), "{text}");
         let bad = f.run(&[
             "monitor",
             "mock0",

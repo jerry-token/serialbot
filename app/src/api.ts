@@ -105,8 +105,12 @@ export interface SignalsInfo {
   cd: boolean | null;
 }
 
-/** "raw": received bytes as they arrived; "log": timestamped readable lines. */
-export type ExportFormat = "raw" | "log";
+/**
+ * "raw": received bytes as they arrived; "log": timestamped lines as the
+ * text view shows them; "terminal": the same as a terminal shows them (TTY
+ * mode); "hex": timestamped chunks with every byte in hex.
+ */
+export type ExportFormat = "raw" | "log" | "terminal" | "hex";
 
 /** State of a session's live capture to a file. */
 export interface CaptureStatus {
@@ -510,9 +514,9 @@ export const tauriBackend: Backend = {
     save({
       defaultPath: defaultName,
       filters:
-        format === "log"
-          ? [{ name: "Log", extensions: ["log", "txt"] }]
-          : [{ name: "Raw data", extensions: ["bin", "txt"] }],
+        format === "raw"
+          ? [{ name: "Raw data", extensions: ["bin", "txt"] }]
+          : [{ name: "Log", extensions: ["log", "txt"] }],
     }),
   chooseOpenFile: async () => {
     const path = await open({ multiple: false, directory: false });
@@ -666,7 +670,8 @@ export function saveFileName(
   const stamp =
     `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-` +
     `${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
-  return `${base}_${stamp}.${format === "log" ? "log" : "bin"}`;
+  const ext = format === "raw" ? "bin" : format === "hex" ? "txt" : "log";
+  return `${base}_${stamp}.${ext}`;
 }
 
 /** Human-readable size, e.g. "12.3 KB". */

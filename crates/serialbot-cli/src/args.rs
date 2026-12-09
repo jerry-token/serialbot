@@ -111,6 +111,30 @@ pub struct ConfigArgs {
     pub client: ClientArg,
 }
 
+/// How a saved log is written (`--log-format`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum LogFormat {
+    /// Timestamped lines; `\r\n`, `\n` and `\r` end a line.
+    Log,
+    /// Timestamped lines as a terminal shows them, for shells.
+    Terminal,
+    /// Timestamped chunks with every byte in hex.
+    Hex,
+    /// Received bytes, unchanged.
+    Raw,
+}
+
+impl From<LogFormat> for serialbot_jobs::export::ExportFormat {
+    fn from(format: LogFormat) -> Self {
+        match format {
+            LogFormat::Log => Self::Log,
+            LogFormat::Terminal => Self::Terminal,
+            LogFormat::Hex => Self::Hex,
+            LogFormat::Raw => Self::Raw,
+        }
+    }
+}
+
 /// The clients `mcp config` knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ClientArg {
@@ -391,6 +415,9 @@ pub struct MonitorArgs {
     /// Also save everything to this file.
     #[arg(long, value_name = "FILE")]
     pub log: Option<PathBuf>,
+    /// How `--log` writes: log, terminal, hex or raw.
+    #[arg(long, value_enum, default_value_t = LogFormat::Log, hide_possible_values = true)]
+    pub log_format: LogFormat,
     /// Show messages of this protocol instead of bytes: a built-in one, a
     /// file in the protocols folder, or a `.toml` file.
     #[arg(long, value_name = "PROTOCOL")]
@@ -425,6 +452,9 @@ pub struct OpenArgs {
     /// Save everything to this file from the start (minicom -C).
     #[arg(short = 'C', long, value_name = "FILE")]
     pub log: Option<PathBuf>,
+    /// How `--log` and `/log` write: log, terminal, hex or raw.
+    #[arg(long, value_enum, default_value_t = LogFormat::Log, hide_possible_values = true)]
+    pub log_format: LogFormat,
     /// Show received data as hex.
     #[arg(long)]
     pub hex: bool,
@@ -806,5 +836,19 @@ mod tests {
         assert_eq!(Ending::Cr.bytes(), b"\r");
         assert_eq!(Ending::Lf.bytes(), b"\n");
         assert_eq!(Ending::Crlf.bytes(), b"\r\n");
+    }
+
+    #[test]
+    fn log_formats_map_to_export_formats() {
+        use serialbot_jobs::export::ExportFormat;
+        let pairs = [
+            (LogFormat::Log, ExportFormat::Log),
+            (LogFormat::Terminal, ExportFormat::Terminal),
+            (LogFormat::Hex, ExportFormat::Hex),
+            (LogFormat::Raw, ExportFormat::Raw),
+        ];
+        for (arg, format) in pairs {
+            assert_eq!(ExportFormat::from(arg), format);
+        }
     }
 }

@@ -567,6 +567,10 @@ static EN: Strings = Strings {
             "Also save everything to this file, with timestamps",
         ),
         (
+            "monitor.log_format",
+            "How --log writes: log (lines of text), terminal (lines as a terminal shows them, for shells), hex (every byte, for binary protocols) or raw (received bytes only)",
+        ),
+        (
             "monitor.decode",
             "Show one line per message instead of bytes (✓ for a good checksum; --json gives the fields): modbus-rtu, slcan, a protocol file in the protocols folder, or a .toml file",
         ),
@@ -633,6 +637,10 @@ static EN: Strings = Strings {
         (
             "open.log",
             "Save everything to this file from the start (minicom -C)",
+        ),
+        (
+            "open.log_format",
+            "How --log and /log write: log (lines of text), terminal (lines as a terminal shows them, for shells), hex (every byte, for binary protocols) or raw (received bytes only)",
         ),
         ("open.hex", "Show received data as hex"),
         ("open.time", "Start each line with the local time"),
@@ -894,6 +902,10 @@ static ZH: Strings = Strings {
         ("monitor.time", "每行开头加上本地时间"),
         ("monitor.log", "同时把全部内容带时间戳保存到这个文件"),
         (
+            "monitor.log_format",
+            "--log 的保存格式：log（文本行）、terminal（按终端显示的效果，适合 shell）、hex（每个字节，适合二进制协议）或 raw（只存收到的原始字节）",
+        ),
+        (
             "monitor.decode",
             "按消息逐行显示，不显示原始字节（校验正确显示 ✓；配合 --json 输出字段）：modbus-rtu、slcan、protocols 文件夹里的协议文件，或一个 .toml 文件",
         ),
@@ -960,6 +972,10 @@ static ZH: Strings = Strings {
         (
             "open.log",
             "从一开始就把全部内容保存到这个文件（minicom -C）",
+        ),
+        (
+            "open.log_format",
+            "--log 和 /log 的保存格式：log（文本行）、terminal（按终端显示的效果，适合 shell）、hex（每个字节，适合二进制协议）或 raw（只存收到的原始字节）",
         ),
         ("open.hex", "以 HEX 显示收到的数据"),
         ("open.time", "每行开头加上本地时间"),

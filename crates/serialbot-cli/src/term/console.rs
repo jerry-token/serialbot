@@ -107,6 +107,8 @@ pub struct Settings {
     pub utc_offset_min: i32,
     /// The protocols folder `/frame` looks in.
     pub protocols: Option<PathBuf>,
+    /// How `/log` writes.
+    pub log_format: ExportFormat,
 }
 
 /// One field of `/frame <protocol>`: its name, unit, named values, and
@@ -488,7 +490,7 @@ impl Console {
             1,
             &self.session,
             &path,
-            ExportFormat::Log,
+            self.settings.log_format,
             self.settings.utc_offset_min,
         ) {
             Ok(_) => {

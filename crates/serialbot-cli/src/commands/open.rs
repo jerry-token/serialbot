@@ -23,7 +23,7 @@ use crossterm::{execute, terminal};
 use serialbot_core::log::{Cursor, Direction, EntryKind};
 use serialbot_core::session::{Session, SessionState};
 use serialbot_core::{SessionManager, encoding};
-use serialbot_jobs::export::{Captures, ExportFormat};
+use serialbot_jobs::export::Captures;
 
 use crate::Failure;
 use crate::args::{OpenArgs, ParityArg};
@@ -101,6 +101,7 @@ pub fn run(
             color: io.color,
             utc_offset_min: io.utc_offset_min,
             protocols: io.protocols.clone(),
+            log_format: args.log_format.into(),
         };
         interactive(&session, manager, settings, args, &io)
             .map_err(|e| Failure::new(Exit::Disconnected, e.to_string()))
@@ -255,7 +256,7 @@ fn pipe(
     let captures = Captures::default();
     if let Some(path) = &args.log {
         captures
-            .start(1, session, path, ExportFormat::Log, io.utc_offset_min)
+            .start(1, session, path, args.log_format.into(), io.utc_offset_min)
             .map_err(|e| Failure::new(Exit::Usage, e))?;
     }
     let ended = Arc::new(AtomicBool::new(false));
