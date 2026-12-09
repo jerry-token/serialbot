@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Jerry. SerialBot: https://github.com/jerry-token/serialbot
 import { describe, expect, it } from "vitest";
 import type { LogEntry } from "./api";
-import { Terminal, visible } from "./terminal";
+import { ENCODINGS, Terminal, visible } from "./terminal";
 
 let seq = 0;
 function entry(kind: LogEntry["kind"], data: string | number[], timestampUs = 1000): LogEntry {
@@ -208,6 +208,20 @@ describe("Terminal encodings", () => {
     t.setEncoding("gbk");
     expect(() => t.setEncoding("klingon")).toThrow(RangeError);
     expect(t.encodingLabel).toBe("gbk");
+  });
+
+  it("offers encodings the window can decode, Japanese and Korean too", () => {
+    for (const { label } of ENCODINGS) {
+      expect(() => new Terminal().setEncoding(label)).not.toThrow();
+    }
+    const t = new Terminal();
+    t.setEncoding("euc-jp");
+    // "テスト" in EUC-JP, "한" in EUC-KR.
+    t.push([entry("rx", [0xa5, 0xc6, 0xa5, 0xb9, 0xa5, 0xc8, 0x0a])]);
+    expect(texts(t)).toEqual(["rx:テスト"]);
+    t.setEncoding("euc-kr");
+    t.push([entry("rx", [0xc7, 0xd1, 0x0a])]);
+    expect(texts(t)[1]).toBe("rx:한");
   });
 
   it("keeps a GBK character split across chunks", () => {

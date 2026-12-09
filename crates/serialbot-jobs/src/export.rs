@@ -1526,6 +1526,10 @@ mod tests {
             render_text(b"\x83\x41", text_encoding("shift_jis").unwrap(), false),
             "ア"
         );
+        let euc_jp = text_encoding("euc-jp").unwrap();
+        assert_eq!(render_text(b"\xa5\xc6", euc_jp, false), "テ");
+        let euc_kr = text_encoding("euc-kr").unwrap();
+        assert_eq!(render_text(b"\xc7\xd1", euc_kr, false), "한");
         // Read as UTF-8, the same bytes are not text.
         assert!(looks_binary(GBK_LINE, UTF_8));
         assert!(!looks_binary(GBK_LINE, gbk));
