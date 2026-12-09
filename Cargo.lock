@@ -3925,6 +3925,7 @@ dependencies = [
 name = "serialbot-jobs"
 version = "0.3.0"
 dependencies = [
+ "encoding_rs",
  "regex",
  "serde",
  "serde_json",

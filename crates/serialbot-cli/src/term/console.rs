@@ -491,6 +491,7 @@ impl Console {
             &self.session,
             &path,
             self.settings.log_format,
+            &self.settings.encoding,
             self.settings.utc_offset_min,
         ) {
             Ok(_) => {

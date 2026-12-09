@@ -13,9 +13,10 @@
 //!   with the local date and time it started, the direction and the text.
 //!   Received and sent bytes are put together into lines separately,
 //!   however the port split them into chunks; `\r\n`, `\n` and a lone `\r`
-//!   end a line. Colors and other escape sequences are left out; other
-//!   control characters and bytes that are not valid UTF-8 are written as
-//!   `\xNN`.
+//!   end a line. Text is decoded in the session's encoding (UTF-8, GBK,
+//!   GB18030, Big5, `Shift_JIS`…) and written as UTF-8. Colors and other
+//!   escape sequences are left out; other control characters are written
+//!   as `\xNN`.
 //! - `terminal`: like `log`, but each line is written as a terminal shows
 //!   it, for shells (the app's TTY mode). Only `\n` or `\r\n` ends a
 //!   received line (a sent one also ends at a lone `\r`, the Enter key);
@@ -27,8 +28,8 @@
 //! data has come for about a second (and when the export or capture ends),
 //! and a line longer than 4096 bytes is cut. Markers and notes of dropped
 //! entries end the unfinished lines before them. A line that looks like
-//! binary data (bytes that are not valid UTF-8, or control characters text
-//! does not use) is written with every byte escaped (`\r`, `\n`, `\t`,
+//! binary data (bytes that do not decode in the encoding, or control
+//! characters text does not use) is written with every byte escaped (`\r`, `\n`, `\t`,
 //! `\\`, `\xNN`) instead, so no byte is acted on or lost.
 
 use std::collections::HashMap;
@@ -41,6 +42,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use encoding_rs::{DecoderResult, Encoding, UTF_8};
 use serde::{Deserialize, Serialize};
 use serialbot_core::{Cursor, Direction, Entry, EntryKind, Session};
 use unicode_width::UnicodeWidthChar;
@@ -217,8 +219,63 @@ impl Screen {
 /// Whether a line's bytes look like binary data rather than text: bytes
 /// that are not valid UTF-8, or control characters other than tab, line
 /// endings, backspace, bell, escape and delete.
-pub fn looks_binary(bytes: &[u8]) -> bool {
-    has_binary_controls(bytes) || bytes.utf8_chunks().any(|chunk| !chunk.invalid().is_empty())
+pub fn looks_binary(bytes: &[u8], encoding: &'static Encoding) -> bool {
+    has_binary_controls(bytes)
+        || tokens(bytes, encoding)
+            .iter()
+            .any(|t| matches!(t, Tok::Byte(_)))
+}
+
+/// The encoding named `label` (a WHATWG label such as `utf-8`, `gbk`,
+/// `gb18030`, `big5` or `shift_jis`, case-insensitive) for decoding saved
+/// text. UTF-16 and the "replacement" encoding are read as UTF-8, because
+/// saved lines are found byte by byte.
+pub fn text_encoding(label: &str) -> Result<&'static Encoding, String> {
+    let encoding = Encoding::for_label(label.trim().as_bytes())
+        .ok_or_else(|| format!("unknown encoding {label:?}"))?;
+    Ok(if encoding.output_encoding() == encoding {
+        encoding
+    } else {
+        UTF_8
+    })
+}
+
+/// A decoded character, or a byte that does not decode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tok {
+    Char(char),
+    Byte(u8),
+}
+
+/// Decodes `bytes` as `encoding`, keeping each byte that does not decode.
+fn tokens(bytes: &[u8], encoding: &'static Encoding) -> Vec<Tok> {
+    let mut toks = Vec::with_capacity(bytes.len());
+    if encoding == UTF_8 {
+        for chunk in bytes.utf8_chunks() {
+            toks.extend(chunk.valid().chars().map(Tok::Char));
+            toks.extend(chunk.invalid().iter().map(|&b| Tok::Byte(b)));
+        }
+        return toks;
+    }
+    let mut decoder = encoding.new_decoder_without_bom_handling();
+    let mut pos = 0;
+    loop {
+        let mut text = String::with_capacity((bytes.len() - pos) * 3 + 16);
+        let (result, read) =
+            decoder.decode_to_string_without_replacement(&bytes[pos..], &mut text, true);
+        toks.extend(text.chars().map(Tok::Char));
+        pos += read;
+        match result {
+            DecoderResult::InputEmpty => return toks,
+            DecoderResult::OutputFull => {}
+            DecoderResult::Malformed(bad, extra) => {
+                // The bytes read after the bad ones come out next time.
+                let end = pos - usize::from(extra);
+                let start = end - usize::from(bad);
+                toks.extend(bytes[start..end].iter().map(|&b| Tok::Byte(b)));
+            }
+        }
+    }
 }
 
 /// Whether `bytes` hold control bytes that text does not use: below 0x20
@@ -230,19 +287,11 @@ fn has_binary_controls(bytes: &[u8]) -> bool {
         .any(|&b| b < 0x20 && !matches!(b, b'\t' | b'\r' | b'\n' | 0x08 | 0x07 | 0x1b))
 }
 
-/// Renders a line's bytes (without its ending) for `log` or, with
-/// `terminal`, as a terminal shows them; see the module documentation.
-pub fn render_text(bytes: &[u8], terminal: bool) -> String {
-    #[derive(Clone, Copy)]
-    enum Tok {
-        Char(char),
-        Byte(u8),
-    }
-    let mut toks = Vec::with_capacity(bytes.len());
-    for chunk in bytes.utf8_chunks() {
-        toks.extend(chunk.valid().chars().map(Tok::Char));
-        toks.extend(chunk.invalid().iter().map(|&b| Tok::Byte(b)));
-    }
+/// Renders a line's bytes (without its ending), decoded as `encoding`,
+/// for `log` or, with `terminal`, as a terminal shows them; see the module
+/// documentation.
+pub fn render_text(bytes: &[u8], encoding: &'static Encoding, terminal: bool) -> String {
+    let toks = tokens(bytes, encoding);
     let mut screen = Screen::default();
     let mut i = 0;
     let next = |i: usize| match toks.get(i) {
@@ -330,6 +379,7 @@ struct Partial {
 #[derive(Debug)]
 pub struct Writer {
     format: ExportFormat,
+    encoding: &'static Encoding,
     utc_offset_min: i32,
     /// Unfinished lines: received, then sent.
     partial: [Option<Partial>; 2],
@@ -376,8 +426,20 @@ fn split_lines(bytes: &[u8], cr_ends: bool) -> Vec<&[u8]> {
 }
 
 /// Where to cut a line that is too long: at most `MAX_LINE` bytes, moved
-/// back to the start of a UTF-8 character when one is split.
-fn cut_at(line: &[u8]) -> usize {
+/// back to the start of a character of `encoding` when one is split.
+fn cut_at(line: &[u8], encoding: &'static Encoding) -> usize {
+    if encoding != UTF_8 {
+        // Characters are at most four bytes; the first cut that leaves the
+        // head whole is the one. (A head that never decodes is cut as is.)
+        return (MAX_LINE - 3..=MAX_LINE)
+            .rev()
+            .find(|&at| {
+                encoding
+                    .decode_without_bom_handling_and_without_replacement(&line[..at])
+                    .is_some()
+            })
+            .unwrap_or(MAX_LINE);
+    }
     let mut at = MAX_LINE;
     while at > MAX_LINE - 3 && line.get(at).is_some_and(|b| b & 0xc0 == 0x80) {
         at -= 1;
@@ -393,8 +455,18 @@ impl Writer {
     /// A writer for a new file of `format`, with local times
     /// `utc_offset_min` minutes east of UTC.
     pub fn new(format: ExportFormat, utc_offset_min: i32) -> Self {
+        Self::with_encoding(format, UTF_8, utc_offset_min)
+    }
+
+    /// A writer whose text is decoded as `encoding` (see [`text_encoding`]).
+    pub fn with_encoding(
+        format: ExportFormat,
+        encoding: &'static Encoding,
+        utc_offset_min: i32,
+    ) -> Self {
         Self {
             format,
+            encoding,
             utc_offset_min,
             partial: [None, None],
             after_cr: [false; 2],
@@ -410,10 +482,14 @@ impl Writer {
     fn line(&self, p: &Partial, dir: &str, out: &mut Vec<u8>) {
         let time = format_timestamp(p.start_us, self.utc_offset_min);
         let content = &p.bytes[..content_len(&p.bytes)];
-        let text = if p.binary || looks_binary(content) {
+        let text = if p.binary || looks_binary(content, self.encoding) {
             escape(&p.bytes)
         } else {
-            render_text(content, self.format == ExportFormat::Terminal)
+            render_text(
+                content,
+                self.encoding,
+                self.format == ExportFormat::Terminal,
+            )
         };
         let line = if text.is_empty() {
             format!("{time} {dir}\n")
@@ -478,7 +554,7 @@ impl Writer {
                     current.bytes.extend_from_slice(piece);
                     current.binary |= binary;
                     while content_len(&current.bytes) > MAX_LINE {
-                        let at = cut_at(&current.bytes);
+                        let at = cut_at(&current.bytes, self.encoding);
                         let rest = current.bytes.split_off(at);
                         self.line(&current, dir, &mut out);
                         current = Partial {
@@ -596,15 +672,18 @@ pub struct ExportSummary {
     pub bytes: u64,
 }
 
-/// Writes everything the session's log holds now to `path` (replacing it).
+/// Writes everything the session's log holds now to `path` (replacing it),
+/// decoding text as `encoding` (see [`text_encoding`]).
 pub fn export(
     session: &Session,
     path: &Path,
     format: ExportFormat,
+    encoding: &str,
     utc_offset_min: i32,
 ) -> Result<ExportSummary, String> {
+    let encoding = text_encoding(encoding)?;
     let mut out = create(path)?;
-    let mut writer = Writer::new(format, utc_offset_min);
+    let mut writer = Writer::with_encoding(format, encoding, utc_offset_min);
     let (_, mut bytes) = copy_new(session, Cursor(0), &mut out, &mut writer)?;
     bytes += put(&mut out, &writer.finish())?;
     out.flush().map_err(|e| e.to_string())?;
@@ -664,16 +743,19 @@ impl Captures {
     /// everything already in the log, then new entries as they arrive,
     /// until stopped. It goes on while the port is closed and after it is
     /// reopened or reconnected (same session, same file); it ends by itself
-    /// only once nothing else holds the session (it was removed). Replaces
-    /// a previous capture.
+    /// only once nothing else holds the session (it was removed). Text is
+    /// decoded as `encoding` (see [`text_encoding`]). Replaces a previous
+    /// capture.
     pub fn start(
         &self,
         id: u32,
         session: &Arc<Session>,
         path: &Path,
         format: ExportFormat,
+        encoding: &str,
         utc_offset_min: i32,
     ) -> Result<CaptureStatus, String> {
+        let encoding = text_encoding(encoding)?;
         self.stop(id);
         let mut out = create(path)?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -691,7 +773,7 @@ impl Captures {
             let session = Arc::downgrade(session);
             std::thread::spawn(move || {
                 let mut cursor = Cursor(0);
-                let mut writer = Writer::new(format, utc_offset_min);
+                let mut writer = Writer::with_encoding(format, encoding, utc_offset_min);
                 let mut last_data = Instant::now();
                 let mut failed = false;
                 loop {
@@ -864,12 +946,12 @@ mod tests {
         let dir = TempDir::new("export");
 
         let raw = dir.0.join("out.bin");
-        let summary = export(&s, &raw, ExportFormat::Raw, 0).unwrap();
+        let summary = export(&s, &raw, ExportFormat::Raw, "utf-8", 0).unwrap();
         assert_eq!(std::fs::read(&raw).unwrap(), b"OK\r\n\xff");
         assert_eq!(summary.bytes, 5);
 
         let log = dir.0.join("out.log");
-        export(&s, &log, ExportFormat::Log, 480).unwrap();
+        export(&s, &log, ExportFormat::Log, "utf-8", 480).unwrap();
         assert_eq!(
             std::fs::read_to_string(&log).unwrap(),
             "2026-11-18 18:13:38.123456 -- reset\n\
@@ -878,7 +960,7 @@ mod tests {
              2026-11-18 18:13:38.124456 RX \\xff\n"
         );
         let hex = dir.0.join("out.txt");
-        export(&s, &hex, ExportFormat::Hex, 480).unwrap();
+        export(&s, &hex, ExportFormat::Hex, "utf-8", 480).unwrap();
         assert_eq!(
             std::fs::read_to_string(&hex).unwrap(),
             "2026-11-18 18:13:38.123456 -- reset\n\
@@ -886,9 +968,15 @@ mod tests {
              2026-11-18 18:13:38.124456 RX 4F 4B 0D 0A FF\n"
         );
         assert!(
-            export(&s, &dir.0.join("missing/dir/x.log"), ExportFormat::Log, 0)
-                .unwrap_err()
-                .contains("cannot write")
+            export(
+                &s,
+                &dir.0.join("missing/dir/x.log"),
+                ExportFormat::Log,
+                "utf-8",
+                0
+            )
+            .unwrap_err()
+            .contains("cannot write")
         );
     }
 
@@ -914,7 +1002,9 @@ mod tests {
         let dir = TempDir::new("export-large");
         let path = dir.0.join("big.bin");
         assert_eq!(
-            export(&s, &path, ExportFormat::Raw, 0).unwrap().bytes,
+            export(&s, &path, ExportFormat::Raw, "utf-8", 0)
+                .unwrap()
+                .bytes,
             5 * 300 * 1024
         );
     }
@@ -928,7 +1018,9 @@ mod tests {
         let path = dir.0.join("live.bin");
         let captures = Captures::default();
         assert_eq!(captures.status(1), CaptureStatus::default());
-        let started = captures.start(1, &s, &path, ExportFormat::Raw, 0).unwrap();
+        let started = captures
+            .start(1, &s, &path, ExportFormat::Raw, "utf-8", 0)
+            .unwrap();
         assert!(started.active);
         assert_eq!(
             started.path.as_deref(),
@@ -954,7 +1046,7 @@ mod tests {
         let dir = TempDir::new("capture-end");
         let captures = Captures::default();
         captures
-            .start(1, &s, &dir.0.join("a.log"), ExportFormat::Log, 0)
+            .start(1, &s, &dir.0.join("a.log"), ExportFormat::Log, "utf-8", 0)
             .unwrap();
         device.send(b"last\n");
         device.disconnect();
@@ -969,7 +1061,14 @@ mod tests {
         let (s, _device, _clock) = session();
         assert!(
             captures
-                .start(1, &s, &dir.0.join("no/such/dir.log"), ExportFormat::Log, 0)
+                .start(
+                    1,
+                    &s,
+                    &dir.0.join("no/such/dir.log"),
+                    ExportFormat::Log,
+                    "utf-8",
+                    0
+                )
                 .unwrap_err()
                 .contains("cannot write")
         );
@@ -999,7 +1098,14 @@ mod tests {
         let path = dir.0.join("live.bin");
         let captures = Captures::default();
         captures
-            .start(1, &manager.get(id).unwrap(), &path, ExportFormat::Raw, 0)
+            .start(
+                1,
+                &manager.get(id).unwrap(),
+                &path,
+                ExportFormat::Raw,
+                "utf-8",
+                0,
+            )
             .unwrap();
         lock(&devices)[0].send(b"one ");
         wait_until(|| captures.status(1).bytes >= 4);
@@ -1040,7 +1146,7 @@ mod tests {
         wait_until(|| small.end().0 >= 5);
         let dir = TempDir::new("missed");
         let path = dir.0.join("m.log");
-        export(&small, &path, ExportFormat::Log, 0).unwrap();
+        export(&small, &path, ExportFormat::Log, "utf-8", 0).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.starts_with("-- "), "{text}");
         assert!(text.contains("entries were dropped"));
@@ -1061,7 +1167,7 @@ mod tests {
     }
 
     fn render_text_t(bytes: &[u8]) -> String {
-        render_text(bytes, true)
+        render_text(bytes, UTF_8, true)
     }
 
     fn text(out: Vec<u8>) -> String {
@@ -1173,7 +1279,7 @@ mod tests {
         assert_eq!(out.lines().count(), 3);
         assert!(w.has_partial());
         assert_eq!(
-            cut_at(&[0x80; MAX_LINE + 1]),
+            cut_at(&[0x80; MAX_LINE + 1], UTF_8),
             MAX_LINE,
             "no character start"
         );
@@ -1185,7 +1291,9 @@ mod tests {
         let dir = TempDir::new("capture-idle");
         let path = dir.0.join("live.log");
         let captures = Captures::default();
-        captures.start(1, &s, &path, ExportFormat::Log, 0).unwrap();
+        captures
+            .start(1, &s, &path, ExportFormat::Log, "utf-8", 0)
+            .unwrap();
         device.send(b"login: ");
         wait_until(|| s.end() == Cursor(1));
         std::thread::sleep(CAPTURE_POLL * 3);
@@ -1283,16 +1391,22 @@ mod tests {
              2026-11-18 10:13:38.123458 RX ok\\x08!\n",
             "colors are left out, a backspace is shown, not acted on"
         );
-        assert_eq!(render_text(b"a\rb\x07\x7f", false), "a\\rb\\x07\\x7f");
+        assert_eq!(
+            render_text(b"a\rb\x07\x7f", UTF_8, false),
+            "a\\rb\\x07\\x7f"
+        );
     }
 
     #[test]
     fn binary_lines_are_escaped_not_acted_on() {
         // A Modbus frame with a CR, a backspace and an ESC byte in it.
         let frame = b"\x01\x03\x04\x00\x0d\x08\x2a\x5b\x1b\n";
-        assert!(looks_binary(frame));
-        assert!(looks_binary(b"\xff abc"));
-        assert!(!looks_binary(b"\x1b[1;34mbin\x1b[0m\t\x07\x08\x7f\r\n"));
+        assert!(looks_binary(frame, UTF_8));
+        assert!(looks_binary(b"\xff abc", UTF_8));
+        assert!(!looks_binary(
+            b"\x1b[1;34mbin\x1b[0m\t\x07\x08\x7f\r\n",
+            UTF_8
+        ));
         for format in [ExportFormat::Log, ExportFormat::Terminal] {
             let mut w = Writer::new(format, 0);
             // A text line that ends with \r, then the frame: its \n is kept.
@@ -1371,5 +1485,121 @@ mod tests {
             assert_eq!(serde_json::from_str::<ExportFormat>(&json).unwrap(), format);
             assert_eq!(serde_json::to_string(&format).unwrap(), json);
         }
+    }
+
+    /// "温度: 23" in GBK.
+    const GBK_LINE: &[u8] = b"\xce\xc2\xb6\xc8: 23";
+
+    #[test]
+    fn text_is_decoded_in_the_sessions_encoding() {
+        let gbk = text_encoding("GBK").unwrap();
+        assert_eq!(text_encoding(" gb2312 ").unwrap(), gbk);
+        assert_eq!(text_encoding("gb18030").unwrap().name(), "gb18030");
+        assert_eq!(
+            text_encoding("utf-16le").unwrap(),
+            UTF_8,
+            "found byte by byte"
+        );
+        assert!(
+            text_encoding("klingon")
+                .unwrap_err()
+                .contains("unknown encoding")
+        );
+        for format in [ExportFormat::Log, ExportFormat::Terminal] {
+            let mut w = Writer::with_encoding(format, gbk, 0);
+            // A character split across chunks, with colors.
+            let mut out = text(w.push(&data(T0, Direction::Rx, b"\x1b[32m\xce\xc2\xb6")));
+            out += &text(w.push(&data(T0 + 1, Direction::Rx, b"\xc8: 23\x1b[0m\r\n")));
+            assert_eq!(
+                out, "2026-11-18 10:13:38.123456 RX 温度: 23\n",
+                "{format:?}"
+            );
+        }
+        // A terminal erases a wide character with two backspaces.
+        assert_eq!(render_text(b"\xce\xc2\xb6\xc8\x08\x08X", gbk, true), "温X ");
+        assert_eq!(render_text(GBK_LINE, gbk, false), "温度: 23");
+        assert_eq!(
+            render_text(b"\xa4\xa4", text_encoding("big5").unwrap(), false),
+            "中"
+        );
+        assert_eq!(
+            render_text(b"\x83\x41", text_encoding("shift_jis").unwrap(), false),
+            "ア"
+        );
+        // Read as UTF-8, the same bytes are not text.
+        assert!(looks_binary(GBK_LINE, UTF_8));
+        assert!(!looks_binary(GBK_LINE, gbk));
+    }
+
+    #[test]
+    fn bytes_that_do_not_decode_are_kept() {
+        let gbk = text_encoding("gbk").unwrap();
+        assert_eq!(
+            tokens(b"\xce\xc2\xff\x41", gbk),
+            [Tok::Char('温'), Tok::Byte(0xff), Tok::Char('A')]
+        );
+        // GB18030 reads past a bad byte; what it read comes out after it.
+        assert_eq!(
+            tokens(b"\x81\x30\x81\x41", text_encoding("gb18030").unwrap()),
+            [Tok::Byte(0x81), Tok::Char('0'), Tok::Char('丄')]
+        );
+        let mut w = Writer::with_encoding(ExportFormat::Log, gbk, 0);
+        assert_eq!(
+            text(w.push(&data(T0, Direction::Rx, b"\xce\xc2\xff\n"))),
+            "2026-11-18 10:13:38.123456 RX \\xce\\xc2\\xff\\n\n",
+            "a line with a byte that does not decode is escaped whole"
+        );
+    }
+
+    #[test]
+    fn long_lines_are_cut_at_a_character_of_the_encoding() {
+        let gbk = text_encoding("gbk").unwrap();
+        let mut line = vec![b'a'; MAX_LINE - 1];
+        line.extend(b"\xce\xc2\xb6\xc8\n");
+        assert_eq!(cut_at(&line, gbk), MAX_LINE - 1);
+        let mut w = Writer::with_encoding(ExportFormat::Log, gbk, 0);
+        let out = text(w.push(&data(T0, Direction::Rx, &line)));
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 2, "{out}");
+        assert!(lines[1].ends_with(" RX 温度"), "{out}");
+        // Bytes that never decode are cut where they are.
+        assert_eq!(cut_at(&[0xff; MAX_LINE + 1], gbk), MAX_LINE);
+    }
+
+    #[test]
+    fn exports_and_captures_take_an_encoding() {
+        let (s, device, _clock) = session();
+        device.send(b"\xce\xc2\xb6\xc8: 23\r\n");
+        wait_until(|| s.end() == Cursor(1));
+        let dir = TempDir::new("export-gbk");
+        let path = dir.0.join("gbk.log");
+        export(&s, &path, ExportFormat::Log, "gbk", 0).unwrap();
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .ends_with(" RX 温度: 23\n")
+        );
+        assert!(
+            export(&s, &path, ExportFormat::Log, "klingon", 0)
+                .unwrap_err()
+                .contains("unknown encoding")
+        );
+        let captures = Captures::default();
+        let live = dir.0.join("live.log");
+        assert!(
+            captures
+                .start(1, &s, &live, ExportFormat::Log, "nope", 0)
+                .is_err()
+        );
+        captures
+            .start(1, &s, &live, ExportFormat::Log, "gbk", 0)
+            .unwrap();
+        wait_until(|| captures.status(1).bytes > 0);
+        captures.stop(1);
+        assert!(
+            std::fs::read_to_string(&live)
+                .unwrap()
+                .ends_with(" RX 温度: 23\n")
+        );
     }
 }

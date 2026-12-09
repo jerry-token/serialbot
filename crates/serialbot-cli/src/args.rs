@@ -418,6 +418,9 @@ pub struct MonitorArgs {
     /// How `--log` writes: log, terminal, hex or raw.
     #[arg(long, value_enum, default_value_t = LogFormat::Log, hide_possible_values = true)]
     pub log_format: LogFormat,
+    /// Text encoding of the device, for `--log`.
+    #[arg(long, default_value = "utf-8")]
+    pub encoding: String,
     /// Show messages of this protocol instead of bytes: a built-in one, a
     /// file in the protocols folder, or a `.toml` file.
     #[arg(long, value_name = "PROTOCOL")]

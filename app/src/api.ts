@@ -416,17 +416,19 @@ export interface Backend {
   openFramesWindow(title: string): Promise<void>;
   sequenceStatus(id: number): Promise<SequenceStatus>;
   fileSendStatus(id: number): Promise<FileSendStatus>;
-  /** Writes what the session's log holds now to `path`. */
+  /** Writes what the session's log holds now to `path`; text is decoded as `encoding`. */
   exportLog(
     id: number,
     path: string,
     format: ExportFormat,
+    encoding: string,
   ): Promise<{ bytes: number }>;
-  /** Saves the log to `path` and keeps appending new entries. */
+  /** Saves the log to `path` and keeps appending new entries; text is decoded as `encoding`. */
   startCapture(
     id: number,
     path: string,
     format: ExportFormat,
+    encoding: string,
   ): Promise<CaptureStatus>;
   stopCapture(id: number): Promise<CaptureStatus>;
   captureStatus(id: number): Promise<CaptureStatus>;
@@ -575,10 +577,10 @@ export const tauriBackend: Backend = {
   },
   sequenceStatus: (id) => invoke("sequence_status", { id }),
   fileSendStatus: (id) => invoke("file_send_status", { id }),
-  exportLog: (id, path, format) =>
-    invoke("export_log", { id, path, format, utcOffsetMin: utcOffsetMin() }),
-  startCapture: (id, path, format) =>
-    invoke("start_capture", { id, path, format, utcOffsetMin: utcOffsetMin() }),
+  exportLog: (id, path, format, encoding) =>
+    invoke("export_log", { id, path, format, encoding, utcOffsetMin: utcOffsetMin() }),
+  startCapture: (id, path, format, encoding) =>
+    invoke("start_capture", { id, path, format, encoding, utcOffsetMin: utcOffsetMin() }),
   stopCapture: (id) => invoke("stop_capture", { id }),
   captureStatus: (id) => invoke("capture_status", { id }),
   startRepeat: (id, data, intervalMs, count) =>
