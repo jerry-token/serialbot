@@ -18,12 +18,16 @@
 //!
 //! Network links have no modem lines, BREAK or baud rate; those calls fail
 //! with [`TransportError::Unsupported`]. Client connects, leaves and UDP
-//! peers are reported as reader events, which sessions log as markers.
+//! peers are reported as reader events, which sessions log as markers. A
+//! TCP server and a UDP socket first report where other devices can reach
+//! them (see [`crate::addresses::reachable_note`]).
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+
+use crate::addresses::{local_addresses, reachable_note};
 
 use super::{
     Capabilities, Connection, LineStates, TransportControl, TransportError, TransportInfo,
@@ -304,6 +308,7 @@ fn open_tcp_server(
     let addr = resolve(local)?[0];
     let listener = TcpListener::bind(addr).map_err(|e| bind_error(local, &e))?;
     listener.set_nonblocking(true)?;
+    let note = reachable_note("listening", listener.local_addr()?, &local_addresses());
     let writers = Arc::new(Mutex::new(Vec::new()));
     Ok(Connection {
         info: info(TransportKind::TcpServer, path),
@@ -313,7 +318,7 @@ fn open_tcp_server(
             writers: Arc::clone(&writers),
             read_timeout,
             last_sender: None,
-            events: Vec::new(),
+            events: vec![note],
         }),
         control: Box::new(ServerControl { writers }),
     })
@@ -526,6 +531,7 @@ fn open_udp(
     };
     let socket = UdpSocket::bind(resolve(local)?[0]).map_err(|e| bind_error(local, &e))?;
     socket.set_read_timeout(Some(read_timeout))?;
+    let note = reachable_note("receiving", socket.local_addr()?, &local_addresses());
     let peer = Arc::new(Mutex::new(remote));
     Ok(Connection {
         info: info(TransportKind::Udp, path),
@@ -534,7 +540,7 @@ fn open_udp(
             peer: Arc::clone(&peer),
             fixed: remote.is_some(),
             last: None,
-            events: Vec::new(),
+            events: vec![note],
         }),
         control: Box::new(UdpControl { socket, peer }),
     })
@@ -772,10 +778,38 @@ mod tests {
     }
 
     #[test]
+    fn servers_on_every_adapter_say_where_to_connect() {
+        let port = free_port();
+        let mut s = open(&format!("tcp-server://:{port}"), T).unwrap();
+        let note = events(s.reader.as_mut()).remove(0);
+        assert!(
+            note.starts_with(&format!("listening on port {port}; ")),
+            "{note}"
+        );
+        // The same list the app shows (this machine's own addresses).
+        if let Some(first) = local_addresses().into_iter().find(|a| !a.virtual_adapter) {
+            assert!(note.contains(&format!("{}:{port}", first.ip)), "{note}");
+        }
+        let local = free_udp_port();
+        let mut u = open(&format!("udp://?local=:{local}"), T).unwrap();
+        let note = events(u.reader.as_mut()).remove(0);
+        assert!(
+            note.starts_with(&format!("receiving on port {local}; ")),
+            "{note}"
+        );
+    }
+
+    #[test]
     fn tcp_server_serves_many_clients_at_once() {
         let port = free_port();
         let mut s = open(&format!("tcp-server://127.0.0.1:{port}"), T).unwrap();
         assert_eq!(s.info.kind, TransportKind::TcpServer);
+        assert_eq!(
+            events(s.reader.as_mut()),
+            [format!(
+                "listening on 127.0.0.1:{port}, for this computer only"
+            )]
+        );
         let mut buf = [0u8; 16];
         assert_eq!(s.reader.read(&mut buf).unwrap(), 0, "no client yet");
         assert!(
@@ -879,6 +913,12 @@ mod tests {
         );
         let mut u = open(&path, T).unwrap();
         assert_eq!(u.info.kind, TransportKind::Udp);
+        assert_eq!(
+            events(u.reader.as_mut()),
+            [format!(
+                "receiving on 127.0.0.1:{local}, for this computer only"
+            )]
+        );
 
         u.control.write_all(b"ping").unwrap();
         let mut buf = [0u8; 16];

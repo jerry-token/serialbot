@@ -69,6 +69,11 @@ mod ipc {
     use super::settings::McpSettings;
 
     #[tauri::command(async)]
+    pub(crate) fn local_addresses() -> Vec<super::commands::LocalAddressDto> {
+        super::commands::local_addresses()
+    }
+
+    #[tauri::command(async)]
     pub(crate) fn list_ports(state: tauri::State<'_, AppState>) -> Result<Vec<PortDto>, String> {
         state.ports()
     }
@@ -599,6 +604,7 @@ pub fn run() -> Result<(), tauri::Error> {
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
             ipc::list_ports,
+            ipc::local_addresses,
             ipc::list_sessions,
             ipc::open_session,
             ipc::close_session,

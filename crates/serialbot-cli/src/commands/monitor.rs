@@ -179,7 +179,13 @@ impl View<'_> {
                 }));
                 return false;
             }
-            _ => return false,
+            // Notes such as where a TCP server listens or a client joined:
+            // on standard error, so piped data stays the device's alone.
+            EntryKind::Marker { label } => {
+                out.error_note(&format!("-- {label}"));
+                return false;
+            }
+            EntryKind::Data { .. } => return false,
         };
         if let Some(decoder) = &mut self.decoder {
             self.last_seen = Some((entry.timestamp_us, Instant::now()));

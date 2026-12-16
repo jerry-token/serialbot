@@ -79,6 +79,8 @@ Not automated, still required, in English and Chinese alike:
 - `crates/serialbot-core` — log buffer, transports, sessions (Rust)
   - `src/session.rs` — one open connection: reader thread, log, `wait_for`
   - `src/manager.rs` — owns all sessions; refuses to open a port twice
+  - `src/addresses.rs` — this computer's IPv4 addresses, best first, and where a TCP server or
+    UDP socket can be reached (logged when it opens)
   - `src/transport/mock.rs` — in-memory device for tests of everything above transports
   - `tests/serial_socat.rs` — real serial code over socat virtual ports (Linux only)
 - `crates/serialbot-sys` — the operating-system calls other crates do not offer, and the only

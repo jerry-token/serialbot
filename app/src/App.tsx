@@ -7,6 +7,7 @@ import type {
   ApprovalRequest,
   McpStatus,
   PortInfo,
+  LocalAddress,
   SessionInfo,
   CaptureStatus,
   ExportFormat,
@@ -17,6 +18,7 @@ import type {
   Unlisten,
 } from "./api";
 import { errorMessage, formatBytes, saveFileName } from "./api";
+import { loadRecentHosts, saveRecentHosts, withRecentHost } from "./hosts";
 import { encodeInput, withEndings } from "./bytes";
 import { withChecksum } from "./checksum";
 import { useCommandRunner } from "./useCommandRunner";
@@ -166,6 +168,8 @@ export function App({
     Record<number, { at: Date; script: string; port: string }>
   >({});
   const [ports, setPorts] = useState<PortInfo[]>([]);
+  const [localAddresses, setLocalAddresses] = useState<LocalAddress[]>([]);
+  const [recentHosts, setRecentHosts] = useState<string[]>(() => loadRecentHosts(storage));
   const [settings, setSettings] = useState<PortSettings>({
     kind: "serial",
     host: "",
@@ -524,6 +528,15 @@ export function App({
     );
   }, [activeId]);
 
+  const refreshAddresses = () => {
+    backend.localAddresses().then(setLocalAddresses, () => setLocalAddresses([]));
+  };
+  // Network fields offer this computer's addresses.
+  const network = settings.kind !== "serial";
+  useEffect(() => {
+    if (network) refreshAddresses();
+  }, [network]);
+
   const open = async () => {
     if ("error" in target) {
       setError(t.endpointErrors[target.error]);
@@ -553,6 +566,11 @@ export function App({
       setActiveId(opened.id);
       void pull(opened.id);
       setError(null);
+      if (settings.kind === "tcp" || settings.kind === "udp") {
+        const recent = withRecentHost(recentHosts, settings.host);
+        setRecentHosts(recent);
+        saveRecentHosts(storage, recent);
+      }
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -1063,6 +1081,10 @@ export function App({
                 busy={busy}
                 onOpen={() => void open()}
                 onClose={() => portSession && void release(portSession.id)}
+                localAddresses={localAddresses}
+                recentHosts={recentHosts}
+                onRefreshAddresses={refreshAddresses}
+                onCopy={copy}
               />
             )}
             <SessionTabs

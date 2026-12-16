@@ -296,3 +296,39 @@ fn run_a_script_over_a_real_port() {
         "{steps}"
     );
 }
+
+#[test]
+fn monitor_says_where_a_tcp_server_listens() {
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let client = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", port)) {
+                use std::io::Write;
+                s.write_all(b"hello\n").unwrap();
+                return;
+            }
+            assert!(Instant::now() < deadline, "the server never listened");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+    let path = format!("tcp-server://127.0.0.1:{port}");
+    let out = cli(&["monitor", &path, "--until", "hello", "--duration", "5s"]);
+    client.join().unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    // Notes go to standard error; the data alone to standard output.
+    assert_eq!(stdout, "hello\n");
+    assert!(
+        stderr.contains(&format!(
+            "-- listening on 127.0.0.1:{port}, for this computer only"
+        )),
+        "{stderr}"
+    );
+    assert!(stderr.contains("-- client 127.0.0.1:"), "{stderr}");
+}

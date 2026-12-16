@@ -25,6 +25,7 @@ import type {
   McpStatus,
   OpenRequest,
   PortInfo,
+  LocalAddress,
   SessionInfo,
   CaptureStatus,
   FileSendStatus,
@@ -103,6 +104,17 @@ class FakeBackend implements Backend {
   approvalListeners = new Set<(queue: ApprovalRequest[]) => void>();
   private nextId = 1;
 
+  addresses: LocalAddress[] = [
+    { interface: "eth0", ip: "192.168.1.23", defaultRoute: true, virtualAdapter: false },
+    { interface: "docker0", ip: "172.17.0.1", defaultRoute: false, virtualAdapter: true },
+  ];
+  addressCalls = 0;
+  failAddresses = false;
+  async localAddresses() {
+    this.addressCalls += 1;
+    if (this.failAddresses) throw new Error("no adapters");
+    return this.addresses;
+  }
   async listPorts() {
     if (this.failList) throw "permission denied: udev";
     return this.ports;
@@ -1740,6 +1752,116 @@ describe("App", () => {
     await user.selectOptions(kind, "serial");
     expect(screen.getByLabelText("Port")).toHaveValue("COM3");
     expect(screen.getByLabelText("Baud")).toBeInTheDocument();
+  });
+
+  it("shows where other devices can reach a TCP server or UDP socket (#185)", async () => {
+    const { backend, user, copy } = setup();
+    await waitFor(() => expect(screen.getByLabelText("Port")).toHaveValue("COM3"));
+    expect(backend.addressCalls).toBe(0);
+    expect(screen.queryByRole("button", { name: "This computer's addresses" })).toBeNull();
+    const kind = screen.getByLabelText("Connection type");
+
+    await user.selectOptions(kind, "tcp-server");
+    await waitFor(() => expect(backend.addressCalls).toBe(1));
+    await user.clear(screen.getByLabelText("Listen port"));
+    await user.type(screen.getByLabelText("Listen port"), "9000");
+    await user.click(screen.getByRole("button", { name: "This computer's addresses" }));
+    expect(screen.getByText("Other devices can connect to:")).toBeInTheDocument();
+    expect(screen.getByText("192.168.1.23:9000")).toBeInTheDocument();
+    expect(screen.getByText("eth0 · default")).toBeInTheDocument();
+    expect(screen.getByText("docker0 · virtual")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy 192.168.1.23:9000" }));
+    expect(copy).toHaveBeenCalledWith("192.168.1.23:9000");
+    expect(screen.getByRole("button", { name: "Copy 192.168.1.23:9000" })).toHaveTextContent(
+      "Copied",
+    );
+    // Addresses change (a cable plugged in): Refresh lists them again.
+    backend.addresses = [];
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(screen.getByText("This computer has no network address yet.")).toBeInTheDocument(),
+    );
+    expect(backend.addressCalls).toBe(2);
+
+    // Still there once the server is open.
+    backend.addresses = [
+      { interface: "wlan0", ip: "10.0.0.5", defaultRoute: true, virtualAdapter: false },
+    ];
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(backend.opened.at(-1)?.port).toBe("tcp-server://:9000"));
+    await user.click(screen.getByRole("button", { name: "This computer's addresses" }));
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(screen.getByText("10.0.0.5:9000")).toBeInTheDocument());
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(kind).toBeEnabled());
+
+    // UDP: the local port others send to; without one, it is picked on open.
+    await user.selectOptions(kind, "udp");
+    await user.click(screen.getByRole("button", { name: "This computer's addresses" }));
+    expect(screen.getByText("Other devices can send to:")).toBeInTheDocument();
+    expect(screen.getByText("10.0.0.5")).toBeInTheDocument();
+    expect(screen.getByText(/one is picked when the connection opens/)).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.type(screen.getByLabelText("Local port"), "7000");
+    await user.click(screen.getByRole("button", { name: "This computer's addresses" }));
+    expect(screen.getByText("10.0.0.5:7000")).toBeInTheDocument();
+    expect(screen.queryByText(/one is picked/)).toBeNull();
+
+    // A TCP client connects out: no list of its own addresses.
+    await user.keyboard("{Escape}");
+    await user.selectOptions(kind, "tcp");
+    expect(screen.queryByRole("button", { name: "This computer's addresses" })).toBeNull();
+  });
+
+  it("suggests hosts used before and this computer's addresses (#185)", async () => {
+    const storage = memoryStorage();
+    storage.setItem("serialbot.recentHosts", JSON.stringify(["10.0.0.9"]));
+    const { backend, user } = setup(new FakeBackend(), vi.fn(async () => {}), storage);
+    await waitFor(() => expect(screen.getByLabelText("Port")).toHaveValue("COM3"));
+    await user.selectOptions(screen.getByLabelText("Connection type"), "tcp");
+    await waitFor(() => expect(backend.addressCalls).toBe(1));
+    const host = screen.getByLabelText("Host");
+    const list = document.getElementById(host.getAttribute("list") ?? "");
+    const options = () =>
+      [...(list?.querySelectorAll("option") ?? [])].map((o) => [o.value, o.label]);
+    await waitFor(() =>
+      expect(options()).toEqual([
+        ["10.0.0.9", "Used before"],
+        ["192.168.1.23", "This computer · eth0"],
+        ["172.17.0.1", "This computer · docker0"],
+        ["127.0.0.1", "This computer"],
+      ]),
+    );
+    expect(host).toHaveValue(""); // Nothing is filled in for the user.
+
+    // A host that opened is remembered, newest first.
+    await user.type(host, "192.168.4.1");
+    await user.type(screen.getByLabelText("Port"), "333");
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(backend.opened.at(-1)?.port).toBe("tcp://192.168.4.1:333"));
+    expect(options()[0]).toEqual(["192.168.4.1", "Used before"]);
+    expect(JSON.parse(storage.getItem("serialbot.recentHosts") ?? "[]")).toEqual([
+      "192.168.4.1",
+      "10.0.0.9",
+    ]);
+  });
+
+  it("does not remember a host when opening fails", async () => {
+    const { backend, user, storage } = setup();
+    await waitFor(() => expect(screen.getByLabelText("Port")).toHaveValue("COM3"));
+    backend.failAddresses = true;
+    await user.selectOptions(screen.getByLabelText("Connection type"), "udp");
+    await user.click(screen.getByRole("button", { name: "This computer's addresses" }));
+    expect(screen.getByText("This computer has no network address yet.")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    backend.failOpen = "refused";
+    await user.type(screen.getByLabelText("Host"), "10.1.1.1");
+    await user.type(screen.getByLabelText("Port"), "5000");
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(status()).toHaveTextContent("refused"));
+    expect(storage.getItem("serialbot.recentHosts")).toBeNull();
   });
 
   it("marks what AI agents send and lets the user withhold a session", async () => {

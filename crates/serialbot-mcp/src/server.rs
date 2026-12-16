@@ -8,7 +8,7 @@
 //! every address ([`Listen`]). [`RunningServer::stop`] lets open
 //! connections finish for a moment, then ends the server.
 
-use std::net::{IpAddr, Ipv4Addr, UdpSocket};
+use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -49,16 +49,9 @@ impl Listen {
 }
 
 /// This computer's IPv4 address on the network its default route uses, or
-/// `None` without one. Asks the OS which local address a UDP "connection"
-/// would use; no packet is sent.
+/// `None` without one (see [`serialbot_core::addresses::default_route_ip`]).
 pub fn lan_address() -> Option<Ipv4Addr> {
-    let socket = UdpSocket::bind(("0.0.0.0", 0)).ok()?;
-    // A documentation address (TEST-NET-1): only the route is looked up.
-    socket.connect(("192.0.2.1", 9)).ok()?;
-    match socket.local_addr().ok()?.ip() {
-        IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_unspecified() => Some(ip),
-        _ => None,
-    }
+    serialbot_core::addresses::default_route_ip()
 }
 
 /// Binds `listen` on `first` or one of the following ports.

@@ -7,6 +7,7 @@
 //! session manager. The desktop app, the MCP server and the command-line
 //! mode all talk to the device only through this crate.
 
+pub mod addresses;
 pub mod clock;
 pub mod encoding;
 pub mod hex;

@@ -18,6 +18,7 @@ serialport.workspace = true
 encoding_rs.workspace = true
 thread-priority = "3"
 serialbot-sys.workspace = true
+if-addrs.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

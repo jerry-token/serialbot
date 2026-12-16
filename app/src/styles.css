@@ -292,6 +292,58 @@ label.check {
   font-family: var(--mono-font, monospace);
 }
 
+.addresses-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+/* This computer's addresses, in the network fields' popover. */
+.local-addresses {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+  /* Its own width, so the popover measures it and moves it into the window. */
+  width: max-content;
+  max-width: min(420px, calc(100vw - 40px));
+}
+
+.local-addresses .muted {
+  overflow-wrap: anywhere;
+}
+
+.local-addresses-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.local-addresses ul {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 4px 10px;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.local-addresses li {
+  display: contents;
+}
+
+.local-addresses code {
+  font-family: var(--mono-font, monospace);
+  user-select: all;
+}
+
+.local-addresses p {
+  margin: 0;
+  max-width: 320px;
+}
+
 .popover-anchor {
   position: relative;
 }
