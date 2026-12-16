@@ -3,12 +3,10 @@
 
 ### New in this release / 本版新增
 
-- **Saved logs read like the screen / 保存的日志和屏幕一致**: lines are saved as the window shows them, in TTY mode as the terminal shows them, without color codes or a shell's line editing ([#179](https://github.com/jerry-token/serialbot/issues/179)). Text is decoded in the window's encoding, so GBK, Big5 or Shift_JIS text is saved as text.
-  日志按窗口显示的样子保存，TTY 模式下按终端显示的效果保存，不再带颜色代码和 shell 编辑命令行时的控制字符（[#179](https://github.com/jerry-token/serialbot/issues/179)）。文本按窗口当前的编码解码，GBK、Big5、Shift_JIS 等编码的文字都能正常保存。
-- **Hex with timestamps / 带时间戳的 HEX**: a new save format keeps every byte sent and received, for binary protocols. The save menu picks it while the hex view is on.
-  新增一种保存格式，收发的每个字节都会保存，适合二进制协议。开着 HEX 显示时，保存菜单默认选它。
-- **EUC-JP**: the encoding list now has EUC-JP for older Japanese devices.
-  编码列表新增 EUC-JP，适合日本的老设备。
+- **This computer's addresses / 本机地址**: for a TCP server or UDP, the connection bar lists the addresses other devices can reach, each with its network adapter and a copy button, and the log says them again when the connection opens ([#185](https://github.com/jerry-token/serialbot/issues/185)).
+  选 TCP 服务端或 UDP 时，连接栏会列出其他设备可以连接的地址，每个地址都标出网卡名，可以一键复制。连接打开时，日志里也会写明这些地址（[#185](https://github.com/jerry-token/serialbot/issues/185)）。
+- **Host suggestions / 主机地址提示**: the host field suggests hosts used before, this computer's addresses and 127.0.0.1.
+  主机栏会提示用过的地址、本机各网卡的 IP 和 127.0.0.1。
 
 ### Downloads / 下载
 
