@@ -151,6 +151,31 @@ for (const locale of ["en-US", "zh-CN"]) {
         expect(errors).toEqual([]);
       });
 
+      test("the network fields and this computer's addresses fit", async ({ page }) => {
+        const errors: string[] = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.goto("/e2e/harness.html");
+        await expect(page.locator(".send-controls")).toBeVisible();
+        for (const kind of ["tcp", "tcp-server", "udp"]) {
+          await page.locator(".kind-select").selectOption(kind);
+          for (const field of await page.locator(".toolbar input:visible").all()) {
+            const port = (await field.getAttribute("class"))?.includes("net-port");
+            await field.fill(port ? "65535" : "192.168.100.200");
+          }
+          await fits(page, `${kind} fields`);
+          const addresses = page.locator(".toolbar .addresses-button");
+          if (kind === "tcp") {
+            await expect(addresses).toHaveCount(0);
+            continue;
+          }
+          await addresses.click();
+          await expect(page.locator(".local-addresses li").first()).toBeVisible();
+          await fits(page, `${kind}: this computer's addresses`);
+          await page.keyboard.press("Escape");
+        }
+        expect(errors).toEqual([]);
+      });
+
       test("the frames window fits", async ({ page }) => {
         const errors: string[] = [];
         page.on("pageerror", (e) => errors.push(e.message));

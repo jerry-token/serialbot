@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Jerry. SerialBot: https://github.com/jerry-token/serialbot
-import type { FlowControl, Parity, PortInfo } from "../api";
+import type { FlowControl, LocalAddress, Parity, PortInfo } from "../api";
 import { portLabel } from "../api";
 import { CONNECTION_KINDS, type ConnectionKind } from "../endpoint";
+import { useState } from "react";
+import { addressWithPort, hostOptions } from "../hosts";
 import type { Strings } from "../i18n";
 import { ChevronIcon, RefreshIcon } from "./icons";
 import { Popover } from "./Popover";
@@ -48,6 +50,78 @@ interface Props {
   busy: boolean;
   onOpen: () => void;
   onClose: () => void;
+  /** This computer's addresses, best first. */
+  localAddresses: LocalAddress[];
+  /** Hosts used before, newest first. */
+  recentHosts: string[];
+  /** Lists this computer's addresses again. */
+  onRefreshAddresses: () => void;
+  /** Copies text to the clipboard. */
+  onCopy: (text: string) => Promise<void>;
+}
+
+/**
+ * Where other devices can reach this computer: its addresses with the
+ * port, each with its adapter's name and a copy button.
+ */
+function LocalAddressList(props: {
+  t: Strings;
+  addresses: LocalAddress[];
+  port: string;
+  udp: boolean;
+  onRefresh: () => void;
+  onCopy: (text: string) => Promise<void>;
+}) {
+  const { t, addresses, port, udp } = props;
+  const [copied, setCopied] = useState<string | null>(null);
+  const copy = (text: string) =>
+    props.onCopy(text).then(
+      () => setCopied(text),
+      () => setCopied(null),
+    );
+  return (
+    <div className="local-addresses">
+      <div className="local-addresses-head">
+        <span>{udp ? t.reachUdp : t.reachTcp}</span>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={t.refresh}
+          title={t.refresh}
+          onClick={props.onRefresh}
+        >
+          <RefreshIcon size={14} />
+        </button>
+      </div>
+      {addresses.length === 0 ? (
+        <p className="muted">{t.noAddresses}</p>
+      ) : (
+        <ul>
+          {addresses.map((a) => {
+            const text = addressWithPort(a.ip, port);
+            return (
+              <li key={a.ip} className={a.virtualAdapter ? "muted" : undefined}>
+                <code>{text}</code>
+                <span className="muted">
+                  {a.interface}
+                  {a.defaultRoute && ` · ${t.defaultRoute}`}
+                  {a.virtualAdapter && ` · ${t.virtualAdapter}`}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`${t.copy} ${text}`}
+                  onClick={() => void copy(text)}
+                >
+                  {copied === text ? t.copied : t.copy}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {udp && port.trim() === "" && <p className="muted">{t.udpPortLater}</p>}
+    </div>
+  );
 }
 
 /**
@@ -188,15 +262,33 @@ export function ConnectionBar(props: Props) {
       ) : (
         <>
           {settings.kind !== "tcp-server" && (
-            <input
-              aria-label={t.host}
-              title={t.host}
-              className="host"
-              placeholder="192.168.1.10"
-              value={settings.host}
-              disabled={connected}
-              onChange={(e) => set("host", e.target.value)}
-            />
+            <>
+              <input
+                aria-label={t.host}
+                title={t.host}
+                className="host"
+                placeholder="192.168.1.10"
+                list="net-hosts"
+                value={settings.host}
+                disabled={connected}
+                onChange={(e) => set("host", e.target.value)}
+              />
+              <datalist id="net-hosts">
+                {hostOptions(props.recentHosts, props.localAddresses).map((o) => (
+                  <option
+                    key={o.value}
+                    value={o.value}
+                    label={
+                      o.source === "recent"
+                        ? t.recentHost
+                        : o.source === "local"
+                          ? `${t.thisComputer} · ${o.interface}`
+                          : t.thisComputer
+                    }
+                  />
+                ))}
+              </datalist>
+            </>
           )}
           <input
             aria-label={settings.kind === "tcp-server" ? t.listenPort : t.netPort}
@@ -219,6 +311,27 @@ export function ConnectionBar(props: Props) {
               disabled={connected}
               onChange={(e) => set("localPort", e.target.value)}
             />
+          )}
+          {settings.kind !== "tcp" && (
+            <Popover
+              label={t.localAddresses}
+              className="addresses-button"
+              button={
+                <>
+                  {t.localAddresses}
+                  <ChevronIcon size={14} />
+                </>
+              }
+            >
+              <LocalAddressList
+                t={t}
+                addresses={props.localAddresses}
+                port={settings.kind === "udp" ? settings.localPort : settings.netPort}
+                udp={settings.kind === "udp"}
+                onRefresh={props.onRefreshAddresses}
+                onCopy={props.onCopy}
+              />
+            </Popover>
           )}
         </>
       )}

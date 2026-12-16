@@ -75,10 +75,14 @@ fn tcp_server_sessions_log_clients_and_data() {
     assert_eq!(&got, b"ack\n");
 
     drop(client);
-    until("leave marker", || markers(&session).len() == 2);
+    until("leave marker", || markers(&session).len() == 3);
     let m = markers(&session);
+    assert_eq!(
+        m[0],
+        format!("listening on 127.0.0.1:{port}, for this computer only")
+    );
     assert!(
-        m[0].ends_with(" connected") && m[1].ends_with(" disconnected"),
+        m[1].ends_with(" connected") && m[2].ends_with(" disconnected"),
         "{m:?}"
     );
     assert_eq!(session.state(), SessionState::Open, "keeps listening");

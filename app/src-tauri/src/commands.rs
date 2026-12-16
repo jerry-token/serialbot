@@ -28,6 +28,41 @@ use serialbot_jobs::xmodem::Modem;
 /// Largest payload one [`AppState::read`] returns.
 pub const MAX_READ_BYTES: usize = 4 * 1024 * 1024;
 
+/// One of this computer's IPv4 addresses, for the network connection
+/// fields.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalAddressDto {
+    /// The network adapter's name.
+    pub interface: String,
+    /// The address, e.g. `192.168.1.23`.
+    pub ip: String,
+    /// The adapter the default route uses.
+    pub default_route: bool,
+    /// The adapter looks virtual (Docker, a VM, a VPN…).
+    pub virtual_adapter: bool,
+}
+
+impl From<serialbot_core::addresses::LocalAddress> for LocalAddressDto {
+    fn from(a: serialbot_core::addresses::LocalAddress) -> Self {
+        Self {
+            interface: a.interface,
+            ip: a.ip.to_string(),
+            default_route: a.default_route,
+            virtual_adapter: a.virtual_adapter,
+        }
+    }
+}
+
+/// This computer's IPv4 addresses, best first (see
+/// [`serialbot_core::addresses::local_addresses`]).
+pub fn local_addresses() -> Vec<LocalAddressDto> {
+    serialbot_core::addresses::local_addresses()
+        .into_iter()
+        .map(Into::into)
+        .collect()
+}
+
 /// A port in the port picker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1865,5 +1900,25 @@ mod tests {
         let failed = state_parts(SessionState::Failed("boom".into()));
         assert_eq!(failed, ("failed", Some("boom".into())));
         assert_eq!(state_parts(SessionState::Closed), ("closed", None));
+    }
+
+    #[test]
+    fn local_addresses_are_listed_for_the_window() {
+        let dto = LocalAddressDto::from(serialbot_core::addresses::LocalAddress {
+            interface: "eth0".into(),
+            ip: std::net::Ipv4Addr::new(192, 168, 1, 23),
+            default_route: true,
+            virtual_adapter: false,
+        });
+        assert_eq!(
+            serde_json::to_value(&dto).unwrap(),
+            serde_json::json!({
+                "interface": "eth0",
+                "ip": "192.168.1.23",
+                "defaultRoute": true,
+                "virtualAdapter": false
+            })
+        );
+        assert!(local_addresses().iter().all(|a| a.ip != "127.0.0.1"));
     }
 }

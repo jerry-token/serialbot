@@ -34,6 +34,16 @@ export type Parity = "none" | "odd" | "even";
 export type FlowControl = "none" | "software" | "hardware";
 export type SessionStateName = "open" | "disconnected" | "closed" | "failed";
 
+/** One of this computer's IPv4 addresses (`local_addresses`). */
+export interface LocalAddress {
+  /** The network adapter's name, e.g. "eth0" or "Wi-Fi". */
+  interface: string;
+  ip: string;
+  /** The adapter the default route uses: most devices reach this one. */
+  defaultRoute: boolean;
+  /** Docker, a VM, a VPN…: other devices usually cannot reach it. */
+  virtualAdapter: boolean;
+}
 export interface PortInfo {
   path: string;
   kind: "usb" | "bluetooth" | "pci" | "unknown";
@@ -335,6 +345,8 @@ export type Unlisten = () => void;
 
 export interface Backend {
   listPorts(): Promise<PortInfo[]>;
+  /** This computer's IPv4 addresses, best first. */
+  localAddresses(): Promise<LocalAddress[]>;
   listSessions(): Promise<SessionInfo[]>;
   openSession(request: OpenRequest): Promise<SessionInfo>;
   /** Closes the session and forgets it with its log (the tab's ×). */
@@ -494,6 +506,7 @@ export interface Backend {
 /** The backend inside the Tauri app. Errors reject with the message string. */
 export const tauriBackend: Backend = {
   listPorts: () => invoke("list_ports"),
+  localAddresses: () => invoke("local_addresses"),
   listSessions: () => invoke("list_sessions"),
   openSession: (request) => invoke("open_session", { request }),
   closeSession: (id) => invoke("close_session", { id }),

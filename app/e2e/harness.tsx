@@ -107,6 +107,10 @@ const signals: SignalsInfo = {
 
 const fake: Record<string, unknown> = {
   listPorts: async () => [port],
+  localAddresses: async () => [
+    { interface: "eth0", ip: "192.168.1.23", defaultRoute: true, virtualAdapter: false },
+    { interface: "docker0", ip: "172.17.0.1", defaultRoute: false, virtualAdapter: true },
+  ],
   listSessions: async () => (open ? [session()] : []),
   openSession: async () => {
     open = true;
