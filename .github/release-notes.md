@@ -3,12 +3,10 @@
 
 ### New in this release / 本版新增
 
-- **New versions / 新版本提示**: once a day the app asks GitHub whether a newer version is out. While one is, a green dot stays on Settings, and Settings → About offers it; you download it yourself. The Microsoft Store version updates through the Store as before.
-  软件每天向 GitHub 查询一次有没有新版本。有新版本时，「设置」上会一直显示小绿点，在「设置 → 关于」里可以直接下载，由你自己决定什么时候更新。微软商店版照旧由商店自动更新。
-- **Settings in two tabs / 设置页分为两栏**: General keeps the settings you know; About shows the version and has buttons for checking for updates, recent changes and the website.
-  「通用」里是原来的各项设置；「关于」里显示版本号，并有检查更新、近期更新内容和官方网站的按钮。
-- **The right version number / 正确的版本号**: the app, the help page, `serialbot-cli --version` and MCP now report the release's own version (this one is `0.3.0-beta.17`); earlier betas all said `0.3.0`.
-  软件、帮助页、`serialbot-cli --version` 和 MCP 现在都显示真实的版本号（这一版是 `0.3.0-beta.17`），以前的 beta 版都只显示 `0.3.0`。
+- **Port names / 串口名字** ([#188](https://github.com/jerry-token/serialbot/issues/188)): give a port a name such as `host` with 🏷 next to the port list. The name follows the device when its port number changes after a reboot, a replug, download mode or a different enumeration order: SerialBot knows the device by its USB serial number, or, without a unique one (most CH340 boards), by the USB socket it is plugged in, hubs included. Tabs show the name, a session that loses its device reopens it under its new port number, and AI agents and `serialbot-cli` open the port by name. SerialBot never guesses: when two devices match or another device sits in the socket, the name waits and says why.
+  用串口列表旁的 🏷 按钮给串口起名，比如「主机」。开发板重启、重新插拔、进出下载模式，或者电脑换了枚举顺序，串口号变了，名字仍然跟着设备：SerialBot 按 USB 序列号认出设备；没有唯一序列号的（多数 CH340 板子）则按所插的 USB 口来认，HUB 也算在内。标签会显示这个名字；会话丢了设备，会按新的串口号重新打开；AI 和 `serialbot-cli` 都能用名字打开串口。SerialBot 不会乱猜：两个设备都符合，或者原来的 USB 口上换了别的设备时，名字会先空着，并说明原因。
+- **A readable status bar / 状态栏不再被截断**: in narrow windows only the port name gives way; the read priority shows as ⚡ RT.
+  窗口较窄时，状态栏只会缩短端口名，读取优先级显示为「⚡ 实时」。
 
 ### Downloads / 下载
 
