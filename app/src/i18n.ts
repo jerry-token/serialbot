@@ -41,6 +41,7 @@ const en = {
     serial: "SerialBot knows this device by its USB serial number, in any USB socket.",
     location:
       "This device has no unique serial number, so SerialBot knows it by the USB socket it is plugged in (hubs included). Keep it in the same socket.",
+    path: "This port is not a USB device, so SerialBot knows it by its system name.",
   },
   otherNames: "Other names",
   nameStatus: {
@@ -525,6 +526,7 @@ const zh: Strings = {
   nameBinding: {
     serial: "SerialBot 按 USB 序列号认出这个设备，插在哪个 USB 口都可以。",
     location: "这个设备没有唯一的序列号，SerialBot 按它所插的 USB 口（包括 HUB）认出它，请一直插在同一个口上。",
+    path: "这个串口不是 USB 设备，SerialBot 按它的系统名认出它。",
   },
   otherNames: "其他名字",
   nameStatus: {

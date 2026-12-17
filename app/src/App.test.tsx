@@ -1285,6 +1285,8 @@ describe("App", () => {
     await user.selectOptions(screen.getByLabelText("Port"), "COM4");
     await user.click(screen.getByRole("button", { name: "Name this port" }));
     open = await screen.findByRole("dialog", { name: "Name this port" });
+    // The input has the focus, so typing a name needs no click.
+    expect(within(open).getByRole("textbox")).toHaveFocus();
     await user.type(within(open).getByRole("textbox"), "gateway");
     await user.click(within(open).getByRole("button", { name: "Save name" }));
     expect(await within(open).findByRole("alert")).toHaveTextContent(
@@ -1299,6 +1301,13 @@ describe("App", () => {
     await user.click(within(gateway).getByRole("button", { name: "Remove name" }));
     await waitFor(() => expect(within(open).getAllByRole("listitem")).toHaveLength(2));
     expect(within(open).queryByRole("alert")).toBeNull();
+    // A port that is not USB is known by its system name.
+    await user.clear(within(open).getByRole("textbox"));
+    await user.type(within(open).getByRole("textbox"), "spare");
+    await user.click(within(open).getByRole("button", { name: "Save name" }));
+    expect(
+      await within(open).findByText("This port is not a USB device, so SerialBot knows it by its system name."),
+    ).toBeInTheDocument();
     // An unreadable names file leaves the panel as it was.
     backend.failNames = true;
     act(() => backend.changePorts([...PORTS]));

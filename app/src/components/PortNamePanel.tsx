@@ -39,7 +39,9 @@ export function PortNamePanel({ t, port, names, onName, onRemove }: Props) {
     }
   };
   const unbound = names.filter((n) => n.status !== "bound");
-  const binding = port?.nameBinding ?? null;
+  // A port that is not USB is known by its system name alone.
+  const binding =
+    port?.nameBinding === "location" && port.kind !== "usb" ? "path" : (port?.nameBinding ?? null);
 
   return (
     <div className="port-name">
@@ -54,6 +56,7 @@ export function PortNamePanel({ t, port, names, onName, onRemove }: Props) {
             {t.portName} · {port.path}
             <input
               value={draft}
+              autoFocus
               maxLength={32}
               placeholder={t.portNamePlaceholder}
               onChange={(e) => setDraft(e.target.value)}
