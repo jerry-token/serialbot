@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Jerry. SerialBot: https://github.com/jerry-token/serialbot
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PortInfo, PortName } from "../api";
 import { errorMessage } from "../api";
 import type { Strings } from "../i18n";
@@ -25,6 +25,9 @@ interface Props {
 export function PortNamePanel({ t, port, names, onName, onRemove }: Props) {
   const [draft, setDraft] = useState(port?.name ?? "");
   const [error, setError] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  // Focused without scrolling: the panel may still be moving into the window.
+  useEffect(() => input.current?.focus({ preventScroll: true }), []);
   useEffect(() => {
     setDraft(port?.name ?? "");
     setError(null);
@@ -55,8 +58,8 @@ export function PortNamePanel({ t, port, names, onName, onRemove }: Props) {
           <label>
             {t.portName} · {port.path}
             <input
+              ref={input}
               value={draft}
-              autoFocus
               maxLength={32}
               placeholder={t.portNamePlaceholder}
               onChange={(e) => setDraft(e.target.value)}
