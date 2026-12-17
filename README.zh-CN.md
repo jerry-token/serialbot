@@ -14,7 +14,7 @@
 
 [English](README.md) · 简体中文 · 🌐 [serialbot.aiany.cc](https://serialbot.aiany.cc/zh/)
 
-<img src="docs/images/demo.gif" width="800" alt="AI 请求打开串口并发送命令，用户确认后命令出现在日志里并带 AI 标记">
+<img src="docs/images/demo.gif" width="800" alt="AI 打开串口并发送三条命令，开发板启动后，这些命令出现在日志里并带 AI 标记">
 
 <sub>☝️ AI 通过 MCP 打开开发板串口并发送命令，你确认后执行，每一步都实时显示在窗口里，并带 AI 标记</sub>
 
@@ -101,7 +101,7 @@ SerialBot 补上的就是这一环，让 Agent 直接面对设备：
 |:---:|:---:|
 | <img src="docs/images/frames-dark.png" alt="帧解析窗口：Modbus RTU 请求和应答每条一行，CRC 错误的应答有标记，选中应答的字段，两个寄存器画成曲线"> | <img src="docs/images/protocol-editor-dark.png" alt="协议编辑器：左边是 TOML 描述，右边粘贴的两帧实时解析，一帧校验正确、一帧校验错误"> |
 | **🧪 测试序列** | **📈 波形图** |
-| <img src="docs/images/sequence-dark.png" alt="测试序列面板：send / expect 脚本运行 200 次，第 59 次进行中，通过 58 次、失败 0 次，以及耗时"> | <img src="docs/images/plot-dark.png" alt="日志中的温度、湿度实时画成曲线，每条曲线独立缩放，下方显示光标处的数值"> |
+| <img src="docs/images/sequence-dark.png" alt="测试序列面板：send / expect 脚本运行 200 次，第 23 次进行中，通过 22 次、失败 0 次，以及耗时"> | <img src="docs/images/plot-dark.png" alt="日志中的温度、湿度实时画成曲线，每条曲线独立缩放，下方显示光标处的数值"> |
 
 **🛠️ 组帧**：填好自定义协议或模板的各个字段，SerialBot 会算出长度和 CRC；设备的回复随即显示在下方。
 
@@ -113,12 +113,12 @@ SerialBot 补上的就是这一环，让 Agent 直接面对设备：
 
 | 🖥️ 终端模式 | 📋 命令列表独立窗口 |
 |:---:|:---:|
-| <img src="docs/images/tty-dark.png" alt="终端模式：在开发板 shell 里用 vim 编辑 Zephyr 的 main.c"> | <img src="docs/images/command-window.png" alt="主窗口旁边是命令窗口，把 Demo board 组的命令发往 esp32"> |
+| <img src="docs/images/tty-dark.png" alt="终端模式：在开发板 shell 里用 vim 编辑 Zephyr 的 main.c，发送框已收起"> | <img src="docs/images/command-window.png" alt="主窗口旁边是命令窗口，把 Demo board 组的命令发往 esp32"> |
 
 <details>
 <summary>✅ AI 操作前的确认弹窗</summary>
 
-<img src="docs/images/approval.png" width="800" alt="浅色主题下的弹窗：AI 想向 /tmp/ttyESP 发送 version 并等待固件版本；允许、本会话都允许、拒绝">
+<img src="docs/images/approval.png" width="800" alt="弹窗：AI 想向 /tmp/ttyESP 发送 version 并等待固件版本；允许、本会话都允许、拒绝">
 
 </details>
 
@@ -139,7 +139,7 @@ SerialBot 补上的就是这一环，让 Agent 直接面对设备：
 <details>
 <summary>⚙️ 设置页</summary>
 
-<img src="docs/images/settings-dark.png" width="800" alt="设置页：主题、语言、日志字号、保留行数、窗口置顶">
+<img src="docs/images/settings-dark.png" width="800" alt="设置页的“关于”栏：版本号、已是最新版本的提示、检查更新、近期更新内容和官方网站按钮，以及请大家去 GitHub 点 Star 的提示">
 
 </details>
 
