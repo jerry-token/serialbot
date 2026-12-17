@@ -13,6 +13,7 @@ pub mod commands;
 pub mod config;
 pub mod exit;
 pub mod i18n;
+pub mod names;
 pub mod output;
 pub mod script;
 pub mod term;
@@ -71,6 +72,9 @@ pub struct Context<'a> {
     /// The user's config and home directories, where MCP clients keep
     /// their settings (`mcp config` shows them); `None` if the system has none.
     pub client_dirs: Option<serialbot_mcp::clients::Dirs>,
+    /// The port names the user gave in the app (`ports` shows them; the
+    /// manager's opener takes them, see [`names::opener`]).
+    pub names: Arc<serialbot_core::names::NameBook>,
 }
 
 impl std::fmt::Debug for Context<'_> {
@@ -140,7 +144,7 @@ where
     };
     let mut out = Output::new(ctx.out, ctx.err, ctx.lang, color);
     let result = match &cli.command {
-        Command::Ports(a) => commands::ports::run(a, &*ctx.list_ports, &mut out),
+        Command::Ports(a) => commands::ports::run(a, &*ctx.list_ports, &ctx.names, &mut out),
         Command::Completions(a) => {
             let mut script = Vec::new();
             clap_complete::generate(
@@ -307,6 +311,8 @@ pub(crate) mod testing {
         pub(crate) config_dir: std::path::PathBuf,
         /// Run as if the system had no home or config directory.
         pub(crate) no_client_dirs: bool,
+        /// The port names; ports opened by name go through them.
+        pub(crate) names: Arc<serialbot_core::names::NameBook>,
     }
 
     /// Standard input that ends after a delay.
@@ -342,31 +348,23 @@ pub(crate) mod testing {
                 registry.lock().unwrap().insert(config.path.clone(), device);
                 Ok(connection)
             };
+            let ports = fixture_ports();
+            let names = Arc::new(serialbot_core::names::NameBook::default());
+            let listed = ports.clone();
             let manager = Arc::new(SessionManager::new(
-                Box::new(opener),
+                crate::names::opener(
+                    Arc::clone(&names),
+                    Arc::new(move || Ok(listed.clone())),
+                    Box::new(opener),
+                ),
                 Arc::new(SystemClock),
                 SessionOptions::default(),
             ));
-            let ports = vec![
-                PortInfo {
-                    path: "mock0".into(),
-                    kind: PortKind::Usb {
-                        vid: 0x1a86,
-                        pid: 0x7523,
-                        serial_number: Some("A1".into()),
-                        manufacturer: Some("wch.cn".into()),
-                        product: Some("USB Serial".into()),
-                    },
-                },
-                PortInfo {
-                    path: "mock1".into(),
-                    kind: PortKind::Unknown,
-                },
-            ];
             Self {
                 devices,
                 manager,
                 ports,
+                names,
                 lang: Lang::En,
                 terminal: false,
                 interrupted: Arc::default(),
@@ -383,7 +381,29 @@ pub(crate) mod testing {
                 },
             }
         }
+    }
 
+    /// The ports every fixture lists.
+    fn fixture_ports() -> Vec<PortInfo> {
+        vec![
+            PortInfo {
+                path: "mock0".into(),
+                kind: PortKind::Usb {
+                    vid: 0x1a86,
+                    pid: 0x7523,
+                    serial_number: Some("A1".into()),
+                    manufacturer: Some("wch.cn".into()),
+                    product: Some("USB Serial".into()),
+                },
+            },
+            PortInfo {
+                path: "mock1".into(),
+                kind: PortKind::Unknown,
+            },
+        ]
+    }
+
+    impl Fixture {
         /// The directories `mcp config` names clients' default files under.
         pub(crate) fn client_dirs(&self) -> serialbot_mcp::clients::Dirs {
             serialbot_mcp::clients::Dirs {
@@ -415,6 +435,7 @@ pub(crate) mod testing {
                 config_dir: Some(self.config_dir.clone()),
                 protocols_dir: Some(self.config_dir.join("protocols")),
                 client_dirs: (!self.no_client_dirs).then(|| self.client_dirs()),
+                names: Arc::clone(&self.names),
             };
             let code = run(
                 std::iter::once("serialbot-cli").chain(args.iter().copied()),

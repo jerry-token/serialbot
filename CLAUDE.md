@@ -81,6 +81,9 @@ Not automated, still required, in English and Chinese alike:
   - `src/manager.rs` — owns all sessions; refuses to open a port twice
   - `src/addresses.rs` — this computer's IPv4 addresses, best first, and where a TCP server or
     UDP socket can be reached (logged when it opens)
+  - `src/names.rs` — port names the user keeps (`ports.json`): a device is found by its USB
+    serial number, or by its USB socket when that is not unique; unmatched names stay unbound,
+    and lost sessions follow named devices to new port numbers
   - `src/transport/mock.rs` — in-memory device for tests of everything above transports
   - `tests/serial_socat.rs` — real serial code over socat virtual ports (Linux only)
 - `crates/serialbot-sys` — the operating-system calls other crates do not offer, and the only
@@ -115,6 +118,7 @@ Not automated, still required, in English and Chinese alike:
   - `src/config.rs` — `cli.json` (MCP token and port) next to the app's settings; the app's
     `mcp.json`, also in the Store version's folder
   - `src/via_app.rs` — `app:` ports: a port the app holds, used through its MCP server
+  - `src/names.rs` — the app's port names: commands open a port by its saved name
   - `src/script.rs` — `run` / `/run` scripts on the shared engine in `serialbot-jobs`
   - `src/term/` — the interactive terminal: `keys.rs` (minicom keys, pure), `editor.rs`
     (input box), `feed.rs` (entries to lines), `screen.rs` (redraws only the bottom rows),

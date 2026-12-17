@@ -46,7 +46,7 @@
  "demo_caption": "An agent opens a dev board's port and sends commands. Each step is approved, then shown in the log.",
  "features_title": "Also a good serial terminal",
  "features": {
-  "Connect": "Many ports at once (each can have a window of its own; closing one keeps its log), TCP client, TCP server with several clients, UDP, auto-reconnect after replugging.",
+  "Connect": "Many ports at once (each can have a window of its own; closing one keeps its log), TCP client, TCP server with several clients, UDP, auto-reconnect after replugging, and port names that follow the device when its port number changes.",
   "Receive": "Text or HEX with millisecond timestamps, ANSI colors, GBK and other encodings, frames split by gaps, search and filter, keyword highlight, line numbers and bookmarks.",
   "Terminal mode": "A full terminal emulator on any session: log in to a Linux board, run <code>top</code> or <code>vi</code>.",
   "Plot": "Numbers in received lines, such as <code>temp=23.6 hum=41</code> or <code>1.2, 3.4</code>, drawn as live curves. VOFA+ FireWater and JustFloat work too.",

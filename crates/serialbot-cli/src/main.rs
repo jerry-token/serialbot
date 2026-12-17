@@ -19,14 +19,29 @@ fn main() {
     // another thread.
     let mut out = stdout;
     let mut err = std::io::stderr();
-    // `app:` ports go through the running app (see `via_app`).
+    // Ports named in the app open by name; `app:` ports go through the
+    // running app (see `via_app`).
+    let names = Arc::new(serialbot_cli::names::load(
+        serialbot_cli::config::config_dir().as_deref(),
+    ));
+    let list_ports: Arc<serialbot_cli::PortLister> =
+        Arc::new(serialbot_core::transport::serial::list_ports);
     let manager = Arc::new(SessionManager::new(
-        serialbot_cli::via_app::opener(
-            serialbot_cli::config::config_dir(),
-            Box::new(serialbot_core::transport::open),
+        serialbot_cli::names::opener(
+            Arc::clone(&names),
+            Arc::clone(&list_ports),
+            serialbot_cli::via_app::opener(
+                serialbot_cli::config::config_dir(),
+                Box::new(serialbot_core::transport::open),
+            ),
         ),
         Arc::new(serialbot_core::clock::SystemClock),
         serialbot_core::session::SessionOptions::default(),
+    ));
+    // A lost session follows its named device to a new port name.
+    manager.set_port_finder(serialbot_core::names::port_finder(
+        Arc::clone(&names),
+        Arc::clone(&list_ports),
     ));
     let interrupted = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&interrupted);
@@ -44,7 +59,7 @@ fn main() {
         no_color: std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()),
         lang: Lang::from_env(),
         manager: Arc::clone(&manager),
-        list_ports: Arc::new(serialbot_core::transport::serial::list_ports),
+        list_ports,
         interrupted,
         utc_offset_min: jiff::Zoned::now().offset().seconds() / 60,
         stdin: Some(Box::new(std::io::stdin())),
@@ -55,6 +70,7 @@ fn main() {
         client_dirs: dirs::config_dir()
             .zip(dirs::home_dir())
             .map(|(config, home)| serialbot_mcp::clients::Dirs { config, home }),
+        names,
     };
     let code = run(std::env::args_os(), &mut ctx);
     manager.close_all();

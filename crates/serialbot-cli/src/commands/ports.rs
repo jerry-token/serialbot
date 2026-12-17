@@ -3,6 +3,7 @@
 //! `ports`: the serial ports present, as a table or as JSON lines.
 
 use serde_json::json;
+use serialbot_core::names::{NameBook, Port};
 use serialbot_core::transport::serial::{PortInfo, PortKind};
 
 use crate::args::PortsArgs;
@@ -12,15 +13,30 @@ use crate::{Failure, PortLister};
 
 /// Lists the ports. With `--json` each port is one line:
 /// `{"path", "kind", "vid", "pid", "serial_number", "manufacturer",
-/// "product"}` (`kind` is `usb`, `bluetooth`, `pci` or `other`; the USB
-/// fields are `null` for other kinds). Without ports the table form prints
-/// a note to standard error and nothing to standard output.
-pub fn run(args: &PortsArgs, list: &PortLister, out: &mut Output<'_>) -> Result<(), Failure> {
+/// "product", "name"}` (`kind` is `usb`, `bluetooth`, `pci` or `other`; the
+/// USB fields are `null` for other kinds; `name` is the name the user gave
+/// the device in the app, or `null`). The table shows a name column when
+/// any port has a name. Without ports the table form prints a note to
+/// standard error and nothing to standard output.
+pub fn run(
+    args: &PortsArgs,
+    list: &PortLister,
+    names: &NameBook,
+    out: &mut Output<'_>,
+) -> Result<(), Failure> {
     let ports = list()
         .map_err(|e| Failure::new(Exit::Busy, format!("{}: {e}", out.strings().cannot_list)))?;
+    let present = Port::all(&ports);
+    let book = names.get();
+    let labels: Vec<Option<String>> = ports
+        .iter()
+        .map(|p| book.name_of(&present, &p.path).map(|n| n.0))
+        .collect();
     if args.json {
-        for port in &ports {
-            out.json(&port_json(port));
+        for (port, name) in ports.iter().zip(&labels) {
+            let mut row = port_json(port);
+            row["name"] = json!(name);
+            out.json(&row);
         }
         return Ok(());
     }
@@ -35,12 +51,29 @@ pub fn run(args: &PortsArgs, list: &PortLister, out: &mut Output<'_>) -> Result<
         .max()
         .unwrap_or(0);
     let s = out.strings();
-    let heading = format!("{:width$}  {}", s.port, s.device);
+    let name_width = labels
+        .iter()
+        .flatten()
+        .map(|n| n.chars().count())
+        .max()
+        .map(|w| w.max(s.name.chars().count()));
+    let heading = match name_width {
+        Some(nw) => format!("{:width$}  {:nw$}  {}", s.port, s.name, s.device),
+        None => format!("{:width$}  {}", s.port, s.device),
+    };
     let heading = out.paint(Style::Dim, &heading);
     out.line(&heading);
-    for port in &ports {
+    for (port, name) in ports.iter().zip(&labels) {
         let device = describe(port, out);
-        out.line(&format!("{:width$}  {device}", port.path));
+        let line = match name_width {
+            Some(nw) => format!(
+                "{:width$}  {:nw$}  {device}",
+                port.path,
+                name.as_deref().unwrap_or("")
+            ),
+            None => format!("{:width$}  {device}", port.path),
+        };
+        out.line(&line);
     }
     Ok(())
 }
@@ -137,6 +170,32 @@ mod tests {
     }
 
     #[test]
+    fn shows_the_names_given_in_the_app() {
+        let f = Fixture::new();
+        let present = serialbot_core::names::Port::all(&f.ports);
+        f.names
+            .update(|n| n.set(&present, "mock0", "host"))
+            .unwrap();
+        let ran = f.run(&["ports"]);
+        let lines: Vec<&str> = ran.out.lines().collect();
+        assert_eq!(lines[0], "PORT   NAME  DEVICE");
+        assert_eq!(
+            lines[1],
+            "mock0  host  USB Serial · wch.cn  1a86:7523 SN A1"
+        );
+        assert_eq!(lines[2], "mock1        other");
+        let ran = f.run(&["ports", "--json"]);
+        let first: serde_json::Value =
+            serde_json::from_str(ran.out.lines().next().unwrap()).unwrap();
+        assert_eq!(first["name"], "host");
+        // Commands take the name in place of the port.
+        let ran = f.run(&["send", "host", "AT"]);
+        assert_eq!(ran.code, 0, "{}", ran.err);
+        let written = f.devices.lock().unwrap()["mock0"].take_written();
+        assert!(written.starts_with(b"AT"), "{written:?}");
+    }
+
+    #[test]
     fn lists_ports_as_json_lines() {
         let f = Fixture::new();
         let ran = f.run(&["ports", "--json"]);
@@ -208,7 +267,8 @@ mod tests {
         let mut o = crate::output::Output::new(&mut out, &mut err, Lang::En, false);
         let failing = || Err(TransportError::Unsupported("listing"));
         let args = crate::args::PortsArgs { json: false };
-        let failure = super::run(&args, &failing, &mut o).unwrap_err();
+        let names = serialbot_core::names::NameBook::default();
+        let failure = super::run(&args, &failing, &names, &mut o).unwrap_err();
         assert_eq!(failure.exit, crate::exit::Exit::Busy);
         assert!(failure.message.starts_with("cannot list the serial ports"));
     }

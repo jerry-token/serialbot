@@ -12,6 +12,7 @@ import type {
   DecodedFrame,
   McpStatus,
   PortInfo,
+  PortName,
   SessionInfo,
   SignalsInfo,
 } from "../src/api";
@@ -38,6 +39,9 @@ const session = (): SessionInfo => ({
   ...(busy ? { readPriority: "realtime" as const } : {}),
 });
 
+// `?names`: the port has a long name, and three names are not bound.
+const named = new URLSearchParams(location.search).has("names");
+
 const port: PortInfo = {
   path: "COM3",
   kind: "usb",
@@ -46,7 +50,29 @@ const port: PortInfo = {
   manufacturer: "wch.cn",
   product: "USB-SERIAL CH340",
   serialNumber: null,
+  ...(named ? { name: "主机-ESP32-S3-DevKitC-左边那块", nameBinding: "location" as const } : {}),
 };
+
+const portNames: PortName[] = named
+  ? [
+      {
+        name: "主机-ESP32-S3-DevKitC-左边那块",
+        binding: "location",
+        lastPort: "COM3",
+        status: "bound",
+        ports: ["COM3"],
+      },
+      { name: "gateway", binding: "serial", lastPort: "COM12", status: "missing", ports: [] },
+      {
+        name: "modbus-slave-left-rack",
+        binding: "serial",
+        lastPort: "/dev/tty.usbserial-A50285BI",
+        status: "ambiguous",
+        ports: ["/dev/tty.usbserial-A50285BI", "/dev/tty.usbserial-A50285BJ"],
+      },
+      { name: "电源板", binding: "location", lastPort: "COM9", status: "other_device", ports: ["COM9"] },
+    ]
+  : [];
 
 const sequence: SequenceStatus = {
   running: false,
@@ -115,6 +141,7 @@ const signals: SignalsInfo = {
 
 const fake: Record<string, unknown> = {
   listPorts: async () => [port],
+  portNames: async () => portNames,
   localAddresses: async () => [
     { interface: "eth0", ip: "192.168.1.23", defaultRoute: true, virtualAdapter: false },
     { interface: "docker0", ip: "172.17.0.1", defaultRoute: false, virtualAdapter: true },

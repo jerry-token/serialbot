@@ -84,6 +84,30 @@ mod ipc {
     }
 
     #[tauri::command(async)]
+    pub(crate) fn port_names(
+        state: tauri::State<'_, AppState>,
+    ) -> Result<Vec<super::commands::PortNameDto>, String> {
+        state.port_names()
+    }
+
+    #[tauri::command(async)]
+    pub(crate) fn set_port_name(
+        state: tauri::State<'_, AppState>,
+        port: String,
+        name: Option<String>,
+    ) -> Result<(), String> {
+        state.set_port_name(&port, name.as_deref())
+    }
+
+    #[tauri::command(async)]
+    pub(crate) fn remove_port_name(
+        state: tauri::State<'_, AppState>,
+        name: String,
+    ) -> Result<(), String> {
+        state.remove_port_name(&name)
+    }
+
+    #[tauri::command(async)]
     pub(crate) fn list_sessions(
         state: tauri::State<'_, AppState>,
     ) -> Result<Vec<SessionDto>, String> {
@@ -483,11 +507,7 @@ struct Watcher {
 }
 
 impl Watcher {
-    fn start(
-        handle: tauri::AppHandle,
-        manager: Arc<serialbot_core::SessionManager>,
-        lister: Arc<commands::PortLister>,
-    ) -> Self {
+    fn start(handle: tauri::AppHandle, manager: Arc<serialbot_core::SessionManager>) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&stop);
         let thread = std::thread::spawn(move || {
@@ -508,7 +528,7 @@ impl Watcher {
                     manager.reconnect_lost();
                 }
                 if tick.is_multiple_of(PORT_TICKS)
-                    && let Some(ports) = detector.poll_ports(&*lister)
+                    && let Some(ports) = detector.poll_ports(handle.state::<AppState>().ports())
                 {
                     let _ = handle.emit("ports-changed", ports);
                 }
@@ -548,6 +568,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let config = app.path().app_config_dir()?;
     let protocols = serialbot_decode::custom::folder(&config);
     state.set_protocols_dir(protocols.clone());
+    state.set_names(Arc::new(serialbot_core::names::NameBook::open(
+        config.join(serialbot_core::names::FILE_NAME),
+    )));
     let path = config.join("mcp.json");
     let (settings, note) = match settings::load(&path) {
         Ok(loaded) => loaded,
@@ -572,6 +595,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             note,
         )
         .with_protocols_dir(protocols)
+        .with_names(state.names())
         .with_listener(Box::new(move |status| {
             let _ = handle.emit("mcp-changed", status);
         })),
@@ -580,7 +604,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     tauri::async_runtime::spawn(async move {
         handle.state::<McpController>().start_if_enabled().await;
     });
-    app.manage(Watcher::start(app.handle().clone(), manager, lister));
+    app.manage(Watcher::start(app.handle().clone(), manager));
     Ok(())
 }
 
@@ -609,6 +633,9 @@ pub fn run() -> Result<(), tauri::Error> {
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
             ipc::list_ports,
+            ipc::port_names,
+            ipc::set_port_name,
+            ipc::remove_port_name,
             ipc::local_addresses,
             ipc::app_info,
             ipc::list_sessions,

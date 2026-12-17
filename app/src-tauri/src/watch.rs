@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 use serialbot_core::SessionManager;
 
-use crate::commands::{PortDto, PortLister, SessionDto, SignalsDto, session_dto, signals_dto};
+use crate::commands::{PortDto, SessionDto, SignalsDto, session_dto, signals_dto};
 
 /// Changes since the previous poll.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -67,11 +67,11 @@ impl ChangeDetector {
         Changes { sessions, logs }
     }
 
-    /// The port list, if it changed since the previous call (a device was
-    /// plugged in or removed). The first call reports the list. Listing
-    /// errors are ignored; the next call tries again.
-    pub fn poll_ports(&mut self, lister: &PortLister) -> Option<Vec<PortDto>> {
-        let ports: Vec<PortDto> = lister().ok()?.into_iter().map(Into::into).collect();
+    /// `ports` if the list changed since the previous call (a device was
+    /// plugged in or removed, or a port was named). The first call reports
+    /// the list. Listing errors are ignored; the next call tries again.
+    pub fn poll_ports<E>(&mut self, ports: Result<Vec<PortDto>, E>) -> Option<Vec<PortDto>> {
+        let ports = ports.ok()?;
         if self.ports.as_ref() == Some(&ports) {
             return None;
         }
@@ -115,6 +115,7 @@ mod tests {
     use serialbot_core::{SessionId, SessionOptions, SystemClock};
 
     use super::*;
+    use crate::commands::PortLister;
 
     fn manager() -> (SessionManager, Arc<std::sync::Mutex<Option<MockDevice>>>) {
         let device = Arc::new(std::sync::Mutex::new(None));
@@ -180,6 +181,12 @@ mod tests {
         assert!(changes.logs.is_empty());
     }
 
+    fn dtos(
+        lister: &PortLister,
+    ) -> Result<Vec<PortDto>, serialbot_core::transport::TransportError> {
+        lister().map(|ports| ports.into_iter().map(Into::into).collect())
+    }
+
     #[test]
     fn reports_port_list_changes() {
         use serialbot_core::transport::TransportError;
@@ -207,16 +214,28 @@ mod tests {
             })
         };
         let mut detector = ChangeDetector::default();
-        let first = detector.poll_ports(&lister).unwrap();
+        let first = detector.poll_ports(dtos(&lister)).unwrap();
         assert_eq!(first[0].path, "COM3");
-        assert_eq!(detector.poll_ports(&lister), None, "unchanged");
+        assert_eq!(detector.poll_ports(dtos(&lister)), None, "unchanged");
         present.lock().unwrap().push("COM4".into());
-        assert_eq!(detector.poll_ports(&lister).unwrap().len(), 2, "plugged in");
+        assert_eq!(
+            detector.poll_ports(dtos(&lister)).unwrap().len(),
+            2,
+            "plugged in"
+        );
         failing.store(true, Ordering::SeqCst);
-        assert_eq!(detector.poll_ports(&lister), None, "errors are skipped");
+        assert_eq!(
+            detector.poll_ports(dtos(&lister)),
+            None,
+            "errors are skipped"
+        );
         failing.store(false, Ordering::SeqCst);
         present.lock().unwrap().clear();
-        assert_eq!(detector.poll_ports(&lister), Some(Vec::new()), "unplugged");
+        assert_eq!(
+            detector.poll_ports(dtos(&lister)),
+            Some(Vec::new()),
+            "unplugged"
+        );
     }
 
     #[test]

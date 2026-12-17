@@ -19,6 +19,8 @@ encoding_rs.workspace = true
 thread-priority = "3"
 serialbot-sys.workspace = true
 if-addrs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

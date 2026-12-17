@@ -186,7 +186,7 @@ pub struct Session {
     id: SessionId,
     alias: Mutex<Option<String>>,
     outputs: Mutex<OutputSignals>,
-    info: TransportInfo,
+    info: Mutex<TransportInfo>,
     shared: Arc<Shared>,
     control: Mutex<Box<dyn TransportControl>>,
     reader: Mutex<Option<JoinHandle<()>>>,
@@ -197,7 +197,7 @@ impl std::fmt::Debug for Session {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Session")
             .field("id", &self.id)
-            .field("info", &self.info)
+            .field("info", &self.info())
             .field("state", &self.state())
             .finish_non_exhaustive()
     }
@@ -233,7 +233,7 @@ impl Session {
             id,
             alias: Mutex::new(None),
             outputs: Mutex::new(OutputSignals::default()),
-            info: connection.info,
+            info: Mutex::new(connection.info),
             shared,
             control: Mutex::new(connection.control),
             reader: Mutex::new(Some(handle)),
@@ -253,9 +253,11 @@ impl Session {
         ReadPriority::from_u8(self.shared.priority.load(Ordering::SeqCst))
     }
 
-    /// Description of the underlying connection.
-    pub fn info(&self) -> &TransportInfo {
-        &self.info
+    /// Description of the underlying connection (since the last
+    /// [`Session::reattach`], which may have found the device under
+    /// another port name).
+    pub fn info(&self) -> TransportInfo {
+        lock(&self.info).clone()
     }
 
     /// User-chosen name such as "main board", if any.
@@ -365,7 +367,7 @@ impl Session {
 
     /// Like [`Session::set_rts`], recording who changed the line.
     pub fn set_rts_as(&self, level: bool, actor: Actor) -> Result<(), SessionError> {
-        if !self.info.capabilities.manual_rts {
+        if !self.info().capabilities.manual_rts {
             return Err(SessionError::Transport(TransportError::Unsupported(
                 "setting RTS while RTS/CTS hardware flow control is on",
             )));
@@ -509,6 +511,8 @@ impl Session {
         }
         let kept = std::mem::take(&mut *lock(&self.outputs));
         let manual_rts = connection.info.capabilities.manual_rts;
+        let raise = connection.info.kind == TransportKind::Serial;
+        *lock(&self.info) = connection.info;
         *lock(&self.control) = connection.control;
         // Reopen before the new reader runs: a reader that fails at once
         // must find the session open, or its end would be lost.
@@ -521,7 +525,6 @@ impl Session {
         let thread_shared = Arc::clone(&self.shared);
         let chunk = self.read_chunk;
         let source = connection.reader;
-        let raise = connection.info.kind == TransportKind::Serial;
         let id = self.id;
         match std::thread::Builder::new()
             .name(format!("serialbot-rx-{id}"))

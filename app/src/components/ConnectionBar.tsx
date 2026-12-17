@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Jerry. SerialBot: https://github.com/jerry-token/serialbot
-import type { FlowControl, LocalAddress, Parity, PortInfo } from "../api";
-import { portLabel } from "../api";
+import type { FlowControl, LocalAddress, Parity, PortInfo, PortName } from "../api";
+import { portLabel, portTitle } from "../api";
 import { CONNECTION_KINDS, type ConnectionKind } from "../endpoint";
 import { useState } from "react";
 import { addressWithPort, hostOptions } from "../hosts";
 import type { Strings } from "../i18n";
-import { ChevronIcon, RefreshIcon } from "./icons";
+import { ChevronIcon, RefreshIcon, TagIcon } from "./icons";
+import { PortNamePanel } from "./PortNamePanel";
 import { Popover } from "./Popover";
 
 export const COMMON_BAUD_RATES = [
@@ -58,6 +59,14 @@ interface Props {
   onRefreshAddresses: () => void;
   /** Copies text to the clipboard. */
   onCopy: (text: string) => Promise<void>;
+  /** Every name the user gave a device. */
+  portNames: PortName[];
+  /** Names a port (null removes its name); rejects with the reason. */
+  onNamePort: (port: string, name: string | null) => Promise<void>;
+  /** Forgets a name whose device is not here. */
+  onRemoveName: (name: string) => Promise<void>;
+  /** Loads the saved names again (when the name panel opens). */
+  onLoadNames: () => void;
 }
 
 /**
@@ -133,6 +142,7 @@ export function ConnectionBar(props: Props) {
   const { t, ports, settings, onChange, connected, busy } = props;
   const set = <K extends keyof PortSettings>(key: K, value: PortSettings[K]) =>
     onChange({ ...settings, [key]: value });
+  const selected = ports.find((p) => p.path === settings.port) ?? null;
 
   return (
     <div className="toolbar">
@@ -154,7 +164,7 @@ export function ConnectionBar(props: Props) {
         <>
           <select
             aria-label={t.port}
-            title={t.port}
+            title={selected ? portTitle(selected) : t.port}
             className="port-select"
             value={settings.port}
             onChange={(e) => set("port", e.target.value)}
@@ -179,6 +189,20 @@ export function ConnectionBar(props: Props) {
           >
             <RefreshIcon size={16} />
           </button>
+          <Popover
+            label={t.namePort}
+            className="icon-button name-button"
+            button={<TagIcon size={16} />}
+            onOpen={props.onLoadNames}
+          >
+            <PortNamePanel
+              t={t}
+              port={selected}
+              names={props.portNames}
+              onName={props.onNamePort}
+              onRemove={props.onRemoveName}
+            />
+          </Popover>
           <input
             aria-label={t.baudRate}
             title={t.baudRate}

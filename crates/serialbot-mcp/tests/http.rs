@@ -19,6 +19,7 @@ use rmcp::service::{RoleClient, RunningService};
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use serde_json::{Value, json};
+use serialbot_core::names::NameBook;
 use serialbot_core::transport::mock::{self, MockDevice};
 use serialbot_core::transport::serial::{PortInfo, PortKind};
 use serialbot_core::transport::{Connection, TransportError};
@@ -27,6 +28,20 @@ use serialbot_mcp::guard::{Action, AllowAll, Approval, Guard};
 use serialbot_mcp::{McpOptions, SerialTools, router, serve};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
+
+/// An FTDI adapter on `path` reporting `serial`.
+fn ftdi(path: &str, serial: &str) -> PortInfo {
+    PortInfo {
+        path: path.into(),
+        kind: PortKind::Usb {
+            vid: 0x0403,
+            pid: 0x6001,
+            serial_number: Some(serial.into()),
+            manufacturer: None,
+            product: None,
+        },
+    }
+}
 
 const TOKEN: &str = "test-token-0123456789";
 
@@ -37,6 +52,8 @@ struct Harness {
     devices: Devices,
     manager: Arc<SessionManager>,
     shutdown: CancellationToken,
+    /// What `port.list` finds; tests may plug ports in and out.
+    ports: Arc<Mutex<Vec<PortInfo>>>,
 }
 
 impl Harness {
@@ -67,25 +84,28 @@ impl Harness {
             Arc::new(SystemClock),
             SessionOptions::default(),
         ));
-        let lister = || {
-            Ok(vec![
-                PortInfo {
-                    path: "mock0".into(),
-                    kind: PortKind::Usb {
-                        vid: 0x1a86,
-                        pid: 0x7523,
-                        serial_number: None,
-                        manufacturer: Some("wch.cn".into()),
-                        product: Some("USB Serial".into()),
-                    },
+        let ports = Arc::new(Mutex::new(vec![
+            PortInfo {
+                path: "mock0".into(),
+                kind: PortKind::Usb {
+                    vid: 0x1a86,
+                    pid: 0x7523,
+                    serial_number: None,
+                    manufacturer: Some("wch.cn".into()),
+                    product: Some("USB Serial".into()),
                 },
-                PortInfo {
-                    path: "mock1".into(),
-                    kind: PortKind::Unknown,
-                },
-            ])
-        };
-        let mut tools = SerialTools::new(Arc::clone(&manager), Arc::new(lister)).with_guard(guard);
+            },
+            PortInfo {
+                path: "mock1".into(),
+                kind: PortKind::Unknown,
+            },
+            ftdi("mock2", "A1"),
+        ]));
+        let present = Arc::clone(&ports);
+        let lister = move || Ok(present.lock().unwrap().clone());
+        let mut tools = SerialTools::new(Arc::clone(&manager), Arc::new(lister))
+            .with_guard(guard)
+            .with_names(Arc::new(NameBook::default()));
         if let Some(dir) = protocols {
             tools = tools.with_protocols_dir(dir);
         }
@@ -100,6 +120,7 @@ impl Harness {
             devices,
             manager,
             shutdown,
+            ports,
         }
     }
 
@@ -565,9 +586,14 @@ async fn extra_commands_are_listed_and_called() {
         .collect();
     assert_eq!(
         names,
-        ["session.rename", "session.auto_reconnect", "io.break"]
+        [
+            "session.rename",
+            "session.auto_reconnect",
+            "port.name",
+            "io.break"
+        ]
     );
-    assert_eq!(list["commands"][2]["args"]["ms"], 250);
+    assert_eq!(list["commands"][3]["args"]["ms"], 250);
 
     let call_cmd = |name: &str, args: Value| json!({"name": name, "args": args});
     ok(
@@ -1451,4 +1477,108 @@ async fn the_cli_uses_the_apps_session_through_remote() {
     })
     .await
     .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agents_name_ports_and_open_them_by_name() {
+    let recorder = Arc::new(Recorder::default());
+    let h = Harness::start_with(Arc::clone(&recorder) as Arc<dyn Guard>).await;
+    let client = h.client().await;
+    let listed = ok(&client, "port.list", json!({})).await;
+    assert_eq!(listed["ports"][2]["name"], Value::Null);
+    assert_eq!(listed["unbound_names"], json!([]));
+
+    let name = |port: &str, name: Value| json!({"name": "port.name", "args": {"port": port, "name": name}});
+    let named = ok(&client, "command.call", name("mock2", json!("主机"))).await;
+    assert_eq!(
+        named["result"],
+        json!({"port": "mock2", "name": "主机", "name_binding": "serial"})
+    );
+    let asked = recorder.0.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(
+        (asked.tool.as_str(), asked.port.as_str()),
+        ("command.call port.name", "mock2")
+    );
+    let board = ok(&client, "command.call", name("mock0", json!("board"))).await;
+    assert_eq!(board["result"]["name_binding"], "location");
+    let taken = err(&client, "command.call", name("mock1", json!("主机"))).await;
+    assert!(taken.contains("already used by mock2"), "{taken}");
+
+    let listed = ok(&client, "port.list", json!({})).await;
+    assert_eq!(listed["ports"][2]["name"], "主机");
+    assert_eq!(listed["ports"][2]["name_binding"], "serial");
+    assert_eq!(listed["ports"][0]["name"], "board");
+
+    // session.open takes the name and gives the session it as its alias.
+    let opened = ok(&client, "session.open", json!({"port": "主机"})).await;
+    assert_eq!(
+        (opened["port"].as_str(), opened["alias"].as_str()),
+        (Some("mock2"), Some("主机"))
+    );
+    let asked = recorder.0.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(
+        (asked.tool.as_str(), asked.port.as_str()),
+        ("session.open", "mock2")
+    );
+    ok(
+        &client,
+        "io.write",
+        json!({"session": "主机", "text": "AT"}),
+    )
+    .await;
+    assert_eq!(h.device("mock2").take_written(), b"AT");
+    // Opening by system name also brings the name along.
+    let mock0 = ok(&client, "session.open", json!({"port": "mock0"})).await;
+    assert_eq!(mock0["alias"], "board");
+
+    // Renaming the port renames its session; removing the name too.
+    ok(&client, "command.call", name("主机", json!("host"))).await;
+    let sessions = ok(&client, "session.list", json!({})).await;
+    assert_eq!(sessions["sessions"][0]["alias"], "host");
+    let removed = ok(&client, "command.call", name("s2", Value::Null)).await;
+    assert_eq!(removed["result"]["removed"], "board");
+    let sessions = ok(&client, "session.list", json!({})).await;
+    assert_eq!(sessions["sessions"][1]["alias"], Value::Null);
+
+    // A second adapter with the same serial number: the name is not guessed.
+    h.ports.lock().unwrap().push(ftdi("mock3", "A1"));
+    let listed = ok(&client, "port.list", json!({})).await;
+    assert_eq!(listed["ports"][2]["name"], Value::Null);
+    assert_eq!(
+        listed["unbound_names"],
+        json!([{"name": "host", "last_port": "mock2", "reason": "ambiguous", "ports": ["mock2", "mock3"]}])
+    );
+    let ambiguous = err(&client, "session.open", json!({"port": "host"})).await;
+    assert!(ambiguous.contains("mock2, mock3"), "{ambiguous}");
+    // Unplugged: the name waits for its device, and can still be removed.
+    h.ports
+        .lock()
+        .unwrap()
+        .retain(|p| p.path != "mock2" && p.path != "mock3");
+    let listed = ok(&client, "port.list", json!({})).await;
+    assert_eq!(listed["unbound_names"][0]["reason"], "missing");
+    let missing = err(&client, "session.open", json!({"port": "host"})).await;
+    assert!(missing.contains("not present"), "{missing}");
+    let removed = ok(&client, "command.call", name("host", Value::Null)).await;
+    assert_eq!(
+        removed["result"],
+        json!({"port": "mock2", "name": null, "removed": "host"})
+    );
+    let sessions = ok(&client, "session.list", json!({})).await;
+    assert_eq!(sessions["sessions"][0]["alias"], Value::Null);
+    let listed = ok(&client, "port.list", json!({})).await;
+    assert_eq!(listed["unbound_names"], json!([]));
+
+    let bad = err(
+        &client,
+        "command.call",
+        json!({"name": "port.name", "args": {"name": "x"}}),
+    )
+    .await;
+    assert!(bad.contains("args.port is required"), "{bad}");
+    let bad = err(&client, "command.call", name("mock0", json!(3))).await;
+    assert!(bad.contains("args.name must be"), "{bad}");
+    let gone = err(&client, "command.call", name("nowhere", json!("x"))).await;
+    assert!(gone.contains("no port nowhere"), "{gone}");
+    client.cancel().await.unwrap();
 }

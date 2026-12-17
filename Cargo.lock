@@ -3915,6 +3915,8 @@ dependencies = [
  "if-addrs",
  "proptest",
  "regex",
+ "serde",
+ "serde_json",
  "serialbot-sys",
  "serialport",
  "thiserror 2.0.21",

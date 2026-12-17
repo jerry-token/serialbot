@@ -30,6 +30,26 @@ const en = {
     udpTarget: "Enter a remote host and port, a local port to listen on, or both",
   },
   refresh: "Refresh",
+  portName: "Port name",
+  namePort: "Name this port",
+  portNamePlaceholder: "For example: host",
+  portNameHint:
+    "The name stays with this device after a restart or when it is plugged in again. Tabs show it, and AI agents can open the port by it.",
+  saveName: "Save name",
+  removeName: "Remove name",
+  nameBinding: {
+    serial: "SerialBot knows this device by its USB serial number, in any USB socket.",
+    location:
+      "This device has no unique serial number, so SerialBot knows it by the USB socket it is plugged in (hubs included). Keep it in the same socket.",
+    path: "This port is not a USB device, so SerialBot knows it by its system name.",
+  },
+  otherNames: "Other names",
+  nameStatus: {
+    missing: (port: string) => `The device is not plugged in. It was last seen as ${port}.`,
+    ambiguous: (ports: string) =>
+      `Several ports report the same serial number (${ports}), so none gets the name. Name the right one again.`,
+    other_device: (port: string) => `Another device is now in its socket (${port}).`,
+  },
   baudRate: "Baud",
   dataBits: "Data",
   parity: "Parity",
@@ -354,6 +374,10 @@ const en = {
         "Besides serial ports: TCP client, TCP server (up to 16 clients) and UDP. \"This computer's addresses\" lists where other devices can reach this computer, and the log says it again when a server opens.",
       ],
       ["Own window, reconnect", "Double-click a tab to open the port in its own window. Auto-reconnect reopens the port by itself when the device comes back."],
+      [
+        "🏷 Port names",
+        "Give a port a name such as host. The name follows the device when its port number changes, by its USB serial number or, without a unique one, by the USB socket it is in. Tabs show it, a lost session reopens the device under its new number, and AI agents and serialbot-cli open the port by name.",
+      ],
     ] as [string, string][],
     aiTitle: "Let an AI agent use the ports",
     ai: [
@@ -493,6 +517,23 @@ const zh: Strings = {
     udpTarget: "请填写远端主机和端口，或要监听的本地端口，或两者都填",
   },
   refresh: "刷新",
+  portName: "串口名字",
+  namePort: "给这个串口起名",
+  portNamePlaceholder: "例如：主机",
+  portNameHint: "设备重启或重新插上后，名字仍然跟着它。标签上会显示这个名字，AI 也可以用它打开串口。",
+  saveName: "保存名字",
+  removeName: "清除名字",
+  nameBinding: {
+    serial: "SerialBot 按 USB 序列号认出这个设备，插在哪个 USB 口都可以。",
+    location: "这个设备没有唯一的序列号，SerialBot 按它所插的 USB 口（包括 HUB）认出它，请一直插在同一个口上。",
+    path: "这个串口不是 USB 设备，SerialBot 按它的系统名认出它。",
+  },
+  otherNames: "其他名字",
+  nameStatus: {
+    missing: (port: string) => `设备没有插上，上次是 ${port}。`,
+    ambiguous: (ports: string) => `有几个串口报告了同一个序列号（${ports}），所以名字不会给其中任何一个。请重新给正确的那个起名。`,
+    other_device: (port: string) => `它原来的 USB 口上现在是别的设备（${port}）。`,
+  },
   baudRate: "波特率",
   dataBits: "数据位",
   parity: "校验",
@@ -808,6 +849,10 @@ const zh: Strings = {
         "除串口外还支持 TCP 客户端、TCP 服务端（最多 16 个客户端）和 UDP。「本机地址」会列出其他设备可以连接本机的地址，服务端打开时日志里也会写明。",
       ],
       ["独立窗口、重连", "双击标签页，可以在独立窗口中打开这个端口。开启“自动重连”后，设备重新插上时会自动打开端口。"],
+      [
+        "🏷 串口名字",
+        "给串口起个名字，比如“主机”。串口号变了，名字仍跟着设备：有唯一 USB 序列号的按序列号认，没有的按所插的 USB 口认。标签会显示这个名字；会话丢了设备，会按新的串口号重新打开；AI 和 serialbot-cli 都能用名字打开串口。",
+      ],
     ],
     aiTitle: "让 AI 智能体使用端口",
     ai: [
