@@ -3,10 +3,12 @@
 
 ### New in this release / 本版新增
 
-- **This computer's addresses / 本机地址**: for a TCP server or UDP, the connection bar lists the addresses other devices can reach, each with its network adapter and a copy button, and the log says them again when the connection opens ([#185](https://github.com/jerry-token/serialbot/issues/185)).
-  选 TCP 服务端或 UDP 时，连接栏会列出其他设备可以连接的地址，每个地址都标出网卡名，可以一键复制。连接打开时，日志里也会写明这些地址（[#185](https://github.com/jerry-token/serialbot/issues/185)）。
-- **Host suggestions / 主机地址提示**: the host field suggests hosts used before, this computer's addresses and 127.0.0.1.
-  主机栏会提示用过的地址、本机各网卡的 IP 和 127.0.0.1。
+- **New versions / 新版本提示**: once a day the app asks GitHub whether a newer version is out. While one is, a green dot stays on Settings, and Settings → About offers it; you download it yourself. The Microsoft Store version updates through the Store as before.
+  软件每天向 GitHub 查询一次有没有新版本。有新版本时，「设置」上会一直显示小绿点，在「设置 → 关于」里可以直接下载，由你自己决定什么时候更新。微软商店版照旧由商店自动更新。
+- **Settings in two tabs / 设置页分为两栏**: General keeps the settings you know; About shows the version and has buttons for checking for updates, recent changes and the website.
+  「通用」里是原来的各项设置；「关于」里显示版本号，并有检查更新、近期更新内容和官方网站的按钮。
+- **The right version number / 正确的版本号**: the app, the help page, `serialbot-cli --version` and MCP now report the release's own version (this one is `0.3.0-beta.17`); earlier betas all said `0.3.0`.
+  软件、帮助页、`serialbot-cli --version` 和 MCP 现在都显示真实的版本号（这一版是 `0.3.0-beta.17`），以前的 beta 版都只显示 `0.3.0`。
 
 ### Downloads / 下载
 
