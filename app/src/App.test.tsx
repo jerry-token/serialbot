@@ -1646,6 +1646,8 @@ describe("App", () => {
     );
     await user.click(screen.getByRole("button", { name: "Star on GitHub" }));
     await user.click(screen.getByRole("tab", { name: "About" }));
+    // The logo is drawn inline: WebKitGTK did not load it as an image URL.
+    expect(screen.getByRole("img", { name: "SerialBot" }).tagName.toLowerCase()).toBe("svg");
     await user.click(screen.getByRole("button", { name: "Website" }));
     await user.click(screen.getByRole("button", { name: "Recent changes" }));
     expect(backend.openedLinks).toEqual([
