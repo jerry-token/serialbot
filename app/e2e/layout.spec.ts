@@ -147,6 +147,11 @@ for (const locale of ["en-US", "zh-CN"]) {
           await nav.click();
           await fits(page, `page "${pageName.trim()}"`);
           await openEachPanel(page, pageName.trim());
+          // Pages with tabs (Settings: General / About): each one.
+          for (const tab of await page.getByRole("tab").all()) {
+            await tab.click();
+            await fits(page, `page "${pageName.trim()}", tab "${(await tab.textContent())?.trim()}"`);
+          }
         }
         expect(errors).toEqual([]);
       });

@@ -28,6 +28,34 @@ use serialbot_jobs::xmodem::Modem;
 /// Largest payload one [`AppState::read`] returns.
 pub const MAX_READ_BYTES: usize = 4 * 1024 * 1024;
 
+/// What the window needs to know about this copy of SerialBot, e.g. to
+/// check for updates.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    /// The version, e.g. `0.3.0-beta.16` (see [`serialbot_core::version`]).
+    pub version: String,
+    /// Built by a release: a development build has no release to compare.
+    pub release: bool,
+    /// Installed from the Microsoft Store, which updates it by itself.
+    pub store: bool,
+    /// `windows`, `macos` or `linux` (Rust's `std::env::consts::OS`).
+    pub os: String,
+    /// `x86_64`, `aarch64`… (Rust's `std::env::consts::ARCH`).
+    pub arch: String,
+}
+
+/// [`AppInfo`] for a copy running from `exe` (`None` if not known).
+pub fn app_info(exe: Option<&std::path::Path>) -> AppInfo {
+    AppInfo {
+        version: serialbot_core::version::version().to_owned(),
+        release: serialbot_core::version::release_version().is_some(),
+        store: exe.is_some_and(crate::cli::is_packaged),
+        os: std::env::consts::OS.to_owned(),
+        arch: std::env::consts::ARCH.to_owned(),
+    }
+}
+
 /// One of this computer's IPv4 addresses, for the network connection
 /// fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1920,5 +1948,26 @@ mod tests {
             })
         );
         assert!(local_addresses().iter().all(|a| a.ip != "127.0.0.1"));
+    }
+
+    #[test]
+    fn app_info_says_what_this_copy_is() {
+        let info = app_info(Some(std::path::Path::new("/usr/bin/serialbot")));
+        assert_eq!(info.version, serialbot_core::version::version());
+        assert_eq!(
+            info.release,
+            serialbot_core::version::release_version().is_some()
+        );
+        assert!(!info.store);
+        assert_eq!(info.os, std::env::consts::OS);
+        let store = app_info(Some(std::path::Path::new(
+            r"C:\Program Files\WindowsApps\SerialBot_0.3.36.0_x64\serialbot.exe",
+        )));
+        assert!(store.store);
+        assert!(!app_info(None).store);
+        let json = serde_json::to_value(&info).unwrap();
+        for key in ["version", "release", "store", "os", "arch"] {
+            assert!(json.get(key).is_some(), "{key}");
+        }
     }
 }

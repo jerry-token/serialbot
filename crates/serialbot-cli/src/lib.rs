@@ -443,7 +443,7 @@ mod tests {
         assert!(help.out.contains("ports"), "{}", help.out);
         let version = f.run(&["--version"]);
         assert_eq!(version.code, 0);
-        assert!(version.out.contains(env!("CARGO_PKG_VERSION")));
+        assert!(version.out.contains(serialbot_core::version::version()));
         assert!(
             version.out.contains("Copyright (C) 2026 Jerry"),
             "{}",

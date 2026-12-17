@@ -1511,7 +1511,10 @@ fn query(
 impl ServerHandler for SerialTools {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("serialbot", env!("CARGO_PKG_VERSION")))
+            .with_server_info(Implementation::new(
+                "serialbot",
+                serialbot_core::version::version(),
+            ))
             .with_instructions(INSTRUCTIONS)
     }
 }

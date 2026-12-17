@@ -124,7 +124,31 @@ const fake: Record<string, unknown> = {
     error: null,
   }),
   mcpStatus: async () => mcp,
-  appVersion: async () => "0.0.0",
+  // A release with a newer one out (unless `?latest`): Settings shows its dot.
+  appInfo: async () => ({
+    version: "0.3.0-beta.16",
+    release: true,
+    store: false,
+    os: "windows",
+    arch: "x86_64",
+  }),
+  // `?latest`: GitHub has nothing newer.
+  fetchReleases: async () =>
+    new URLSearchParams(location.search).has("latest") ? [] : [
+    {
+      tag_name: "v0.3.0-beta.17",
+      html_url: "https://github.com/jerry-token/serialbot/releases/tag/v0.3.0-beta.17",
+      prerelease: true,
+      published_at: "2026-12-20T08:00:00Z",
+      assets: [
+        {
+          name: "SerialBot_0.3.0_x64-setup.exe",
+          browser_download_url:
+            "https://github.com/jerry-token/serialbot/releases/download/v0.3.0-beta.17/SerialBot_0.3.0_x64-setup.exe",
+        },
+      ],
+    },
+    ],
   encodeText: async (text: string) => [...new TextEncoder().encode(text)],
   signals: async () => signals,
   setSignals: async () => signals,
@@ -216,7 +240,7 @@ if (root) {
     window.location.hash === "#frames" ? (
       <FramesWindow backend={backend} lang={detectLang(navigator.languages)} />
     ) : (
-      <App backend={backend} lang={detectLang(navigator.languages)} />
+      <App backend={backend} lang={detectLang(navigator.languages)} updateDelayMs={0} />
     ),
   );
 }

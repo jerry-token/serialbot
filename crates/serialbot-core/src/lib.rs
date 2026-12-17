@@ -16,6 +16,7 @@ pub mod manager;
 pub mod priority;
 pub mod session;
 pub mod transport;
+pub mod version;
 
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use log::{

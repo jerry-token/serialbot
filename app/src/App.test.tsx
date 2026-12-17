@@ -35,6 +35,7 @@ import type {
   SequenceStatus,
   SignalsInfo,
 } from "./api";
+import type { AppInfo } from "./update";
 
 const PORTS: PortInfo[] = [
   {
@@ -581,11 +582,27 @@ class FakeBackend implements Backend {
 
   openedLinks: string[] = [];
   failLink = false;
-  versionAsked = 0;
+  infoAsked = 0;
+  /** A development build by default: no update checks unless a test asks. */
+  info: AppInfo = {
+    version: "0.2.0",
+    release: false,
+    store: false,
+    os: "windows",
+    arch: "x86_64",
+  };
+  async appInfo() {
+    this.infoAsked++;
+    return this.info;
+  }
 
-  async appVersion() {
-    this.versionAsked++;
-    return "0.2.0";
+  /** GitHub's answer; an Error is thrown instead. */
+  releases: unknown | Error = [];
+  releaseCalls = 0;
+  async fetchReleases() {
+    this.releaseCalls++;
+    if (this.releases instanceof Error) throw this.releases;
+    return this.releases;
   }
 
   async openLink(url: string) {
@@ -818,6 +835,56 @@ function setup(
   const view = render(<App backend={backend} lang="en" copy={copy} storage={storage} />);
   return { backend, user, copy, view, storage };
 }
+
+/** A fixed clock for update checks: 2026-12-17 10:00 UTC. */
+const UPDATE_NOW = Date.UTC(2026, 11, 17, 10);
+const RELEASES = "https://github.com/jerry-token/serialbot/releases";
+
+/** A release as GitHub lists it, with the Windows installer. */
+function githubRelease(tag: string) {
+  return {
+    tag_name: tag,
+    html_url: `${RELEASES}/tag/${tag}`,
+    prerelease: tag.includes("-"),
+    published_at: "2026-12-16T08:00:00Z",
+    assets: [
+      {
+        name: "SerialBot_0.3.0_x64-setup.exe",
+        browser_download_url: `${RELEASES}/download/${tag}/SerialBot_0.3.0_x64-setup.exe`,
+      },
+    ],
+  };
+}
+
+/** Renders a release copy (0.3.0-beta.16) that checks at once on a fixed clock. */
+function setupRelease(
+  backend = new FakeBackend(),
+  storage: Storage = memoryStorage(),
+  info: Partial<AppInfo> = {},
+) {
+  backend.info = {
+    version: "0.3.0-beta.16",
+    release: true,
+    store: false,
+    os: "windows",
+    arch: "x86_64",
+    ...info,
+  };
+  const user = userEvent.setup();
+  const view = render(
+    <App
+      backend={backend}
+      lang="en"
+      storage={storage}
+      updateDelayMs={0}
+      now={() => UPDATE_NOW}
+    />,
+  );
+  return { backend, user, view, storage };
+}
+
+const settingsButton = () => screen.getByRole("button", { name: "Settings" });
+const hasDot = (el: HTMLElement) => el.querySelector(".badge") !== null;
 
 const panel = () => within(screen.getByRole("complementary", { name: "Commands" }));
 
@@ -1447,7 +1514,7 @@ describe("App", () => {
 
   it("has a help page with the version and links", async () => {
     const { backend, user } = setup();
-    expect(backend.versionAsked).toBe(0);
+    await waitFor(() => expect(backend.infoAsked).toBe(1));
     await user.click(screen.getByRole("button", { name: "Help" }));
     const help = within(screen.getByRole("article", { name: "About SerialBot" }));
     expect(await help.findByText("Version 0.2.0")).toBeInTheDocument();
@@ -1465,11 +1532,135 @@ describe("App", () => {
     await waitFor(() =>
       expect(status()).toHaveTextContent("could not open https://serialbot.aiany.cc"),
     );
-    // Back and forth: the version is asked for once.
+    // Back and forth: the version is asked for once, at start.
     await user.click(screen.getByRole("button", { name: "Terminal" }));
     await user.click(screen.getByRole("button", { name: "Help" }));
     expect(await screen.findByText("Version 0.2.0")).toBeInTheDocument();
-    expect(backend.versionAsked).toBe(1);
+    expect(backend.infoAsked).toBe(1);
+  });
+
+  it("keeps a dot on Settings while a newer version is out (until it is installed)", async () => {
+    const backend = new FakeBackend();
+    backend.releases = [githubRelease("v0.3.0-beta.15"), githubRelease("v0.3.0-beta.17")];
+    const storage = memoryStorage();
+    const { user, view } = setupRelease(backend, storage);
+    await waitFor(() => expect(hasDot(settingsButton())).toBe(true));
+    expect(backend.releaseCalls).toBe(1);
+    expect(settingsButton()).toHaveAttribute("title", "Settings · A new SerialBot version is out");
+
+    // Settings opens on About, which offers the update.
+    await user.click(settingsButton());
+    expect(screen.getByRole("tab", { name: "About" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Version 0.3.0-beta.16")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Update to 0.3.0-beta.17" }));
+    await user.click(screen.getByRole("button", { name: "Recent changes" }));
+    expect(backend.openedLinks).toEqual([
+      `${RELEASES}/download/v0.3.0-beta.17/SerialBot_0.3.0_x64-setup.exe`,
+      `${RELEASES}/tag/v0.3.0-beta.17`,
+    ]);
+    // Seen, not installed: the dot stays.
+    await user.click(screen.getByRole("button", { name: "Terminal" }));
+    expect(hasDot(settingsButton())).toBe(true);
+    view.unmount();
+
+    // Started again the same day: no new check, the dot is there at once.
+    const again = setupRelease(backend, storage);
+    await waitFor(() => expect(hasDot(settingsButton())).toBe(true));
+    expect(backend.releaseCalls).toBe(1);
+    again.view.unmount();
+
+    // Updated to it: no dot, nothing offered.
+    const updated = setupRelease(backend, storage, { version: "0.3.0-beta.17" });
+    await waitFor(() => expect(backend.infoAsked).toBe(3));
+    expect(hasDot(settingsButton())).toBe(false);
+    expect(settingsButton()).not.toHaveAttribute("title");
+    await updated.user.click(settingsButton());
+    expect(screen.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("checks for updates by hand: up to date, or why it failed", async () => {
+    const backend = new FakeBackend();
+    backend.releases = [githubRelease("v0.3.0-beta.16")];
+    const { user } = setupRelease(backend);
+    await waitFor(() => expect(backend.releaseCalls).toBe(1));
+    // The automatic check says nothing.
+    await user.click(settingsButton());
+    await user.click(screen.getByRole("tab", { name: "About" }));
+    expect(screen.queryByText("You have the latest version.")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Check for updates" }));
+    expect(await screen.findByText("You have the latest version.")).toBeInTheDocument();
+    expect(backend.releaseCalls).toBe(2);
+
+    backend.releases = new Error("GitHub: HTTP 403");
+    await user.click(screen.getByRole("button", { name: "Check for updates" }));
+    expect(await screen.findByText("The check failed: GitHub: HTTP 403")).toBeInTheDocument();
+    expect(screen.queryByText("You have the latest version.")).toBeNull();
+
+    // A check that finds one turns the button into the update.
+    backend.releases = [githubRelease("v0.3.1")];
+    await user.click(screen.getByRole("button", { name: "Check for updates" }));
+    expect(await screen.findByRole("button", { name: "Update to 0.3.1" })).toBeInTheDocument();
+    expect(screen.queryByText(/The check failed/)).toBeNull();
+    expect(hasDot(settingsButton())).toBe(true);
+  });
+
+  it("fails an automatic check quietly", async () => {
+    const backend = new FakeBackend();
+    backend.releases = new Error("offline");
+    const { user } = setupRelease(backend);
+    await waitFor(() => expect(backend.releaseCalls).toBe(1));
+    await user.click(settingsButton());
+    await user.click(screen.getByRole("tab", { name: "About" }));
+    expect(screen.queryByText(/The check failed/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Check for updates" })).toBeEnabled();
+    expect(hasDot(settingsButton())).toBe(false);
+  });
+
+  it("leaves updates to the Store, and does not check a development build", async () => {
+    const backend = new FakeBackend();
+    backend.releases = [githubRelease("v9.0.0")];
+    const store = setupRelease(backend, memoryStorage(), { store: true });
+    await waitFor(() => expect(backend.infoAsked).toBe(1));
+    await store.user.click(settingsButton());
+    await store.user.click(screen.getByRole("tab", { name: "About" }));
+    expect(screen.getByText("The Microsoft Store keeps this copy up to date.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
+    store.view.unmount();
+
+    const dev = setupRelease(backend, memoryStorage(), { release: false, version: "0.3.0" });
+    await waitFor(() => expect(backend.infoAsked).toBe(2));
+    await dev.user.click(settingsButton());
+    await dev.user.click(screen.getByRole("tab", { name: "About" }));
+    expect(screen.getByText("A development build does not check for updates.")).toBeInTheDocument();
+    expect(screen.getByText("Version 0.3.0")).toBeInTheDocument();
+    expect(backend.releaseCalls).toBe(0);
+    expect(hasDot(settingsButton())).toBe(false);
+  });
+
+  it("links to the website and asks for a star until closed", async () => {
+    const { backend, user } = setup();
+    await user.click(settingsButton());
+    const star = () => screen.queryByRole("complementary", { name: "Star SerialBot" });
+    expect(star()).toHaveTextContent(
+      "If SerialBot helps you, please star it on GitHub. It means a lot to us.",
+    );
+    await user.click(screen.getByRole("button", { name: "Star on GitHub" }));
+    await user.click(screen.getByRole("tab", { name: "About" }));
+    await user.click(screen.getByRole("button", { name: "Website" }));
+    await user.click(screen.getByRole("button", { name: "Recent changes" }));
+    expect(backend.openedLinks).toEqual([
+      "https://github.com/jerry-token/serialbot",
+      "https://serialbot.aiany.cc",
+      RELEASES,
+    ]);
+    // Closed for now; back the next time Settings opens.
+    await user.click(within(star() as HTMLElement).getByRole("button", { name: "Close" }));
+    expect(star()).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "General" }));
+    expect(star()).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Terminal" }));
+    await user.click(settingsButton());
+    expect(star()).not.toBeNull();
   });
 
   it("shows the help page in Chinese", async () => {
@@ -3450,6 +3641,28 @@ describe("AI approvals", () => {
     expect(await screen.findByRole("alertdialog", { name: title })).toHaveTextContent(
       "io.write On COM4",
     );
+  });
+
+  it("leaves the update check to the main window", async () => {
+    const backend = new FakeBackend();
+    const mine = backend.addSession("COM4", null);
+    backend.info = { ...backend.info, release: true, version: "0.3.0-beta.16" };
+    backend.releases = [githubRelease("v0.3.0-beta.17")];
+    render(
+      <App
+        backend={backend}
+        lang="en"
+        storage={memoryStorage()}
+        pinned={mine.id}
+        updateDelayMs={0}
+        now={() => UPDATE_NOW}
+      />,
+    );
+    await waitFor(() => expect(backend.infoAsked).toBe(1));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(backend.releaseCalls).toBe(0);
   });
 
   it("shows the MCP state set in any window", async () => {

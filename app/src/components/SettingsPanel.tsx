@@ -2,6 +2,9 @@
 // Copyright (C) 2026 Jerry. SerialBot: https://github.com/jerry-token/serialbot
 import { useEffect, useState } from "react";
 import type { FontList } from "../api";
+import logoUrl from "../../src-tauri/icons/icon.svg";
+import type { AppInfo, Release } from "../update";
+import { GitHubIcon, GlobeIcon, NotesIcon } from "./icons";
 import type { Strings } from "../i18n";
 import {
   FONT_SIZE_RANGE,
@@ -19,6 +22,117 @@ interface Props {
   onChange: (prefs: Preferences) => void;
   /** The installed fonts; read when the panel opens. */
   loadFonts: () => Promise<FontList>;
+  /** The update check: what this copy is and what was found. */
+  updates: UpdatesProps;
+}
+
+/** The two halves of Settings. */
+type Tab = "general" | "about";
+
+/** What the About tab shows about updates. */
+export interface UpdatesProps {
+  /** This copy, or null while it is not known. */
+  info: AppInfo | null;
+  /** A newer release, or null. */
+  release: Release | null;
+  checking: boolean;
+  /** Why the last check asked for here failed, if it did. */
+  error: string | null;
+  /** A check asked for here found nothing newer. */
+  upToDate: boolean;
+  onCheck: () => void;
+  /** Opens a release page, a download or the repository outside the app. */
+  onOpen: (url: string) => void;
+}
+
+/** The project's pages the About tab links to. */
+const REPOSITORY = "https://github.com/jerry-token/serialbot";
+const RELEASES = `${REPOSITORY}/releases`;
+const WEBSITE = "https://serialbot.aiany.cc";
+
+/** Logo, name and version; the update button; recent changes. */
+function About({ t, u }: { t: Strings; u: UpdatesProps }) {
+  const { info, release } = u;
+  const checks = info !== null && info.release && !info.store;
+  return (
+    <div className="about">
+      <div className="about-head">
+        <img className="about-logo" src={logoUrl} alt="" width={56} height={56} />
+        <div>
+          <div className="about-name">SerialBot</div>
+          <div className="muted about-version">{info ? t.aboutVersion(info.version) : "…"}</div>
+        </div>
+        {checks && (
+          <div className="about-update">
+            {!release && u.upToDate && !u.checking && (
+              <span className="muted" role="status">
+                {t.updateLatest}
+              </span>
+            )}
+            {!release && u.error && !u.checking && (
+              <span className="error-text" role="status">
+                {t.updateFailed(u.error)}
+              </span>
+            )}
+            {release ? (
+              <button
+                type="button"
+                className="primary update-button"
+                title={t.updateDot}
+                onClick={() => u.onOpen(release.download)}
+              >
+                <span className="badge-dot" aria-hidden="true" />
+                {t.updateTo(release.version)}
+              </button>
+            ) : (
+              <button type="button" disabled={u.checking} onClick={u.onCheck}>
+                {u.checking ? t.updateChecking : t.updateCheck}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      {info?.store && <p className="muted">{t.updateStore}</p>}
+      {info && !info.release && !info.store && <p className="muted">{t.updateDev}</p>}
+      <div className="about-links">
+        <button type="button" className="link-button" onClick={() => u.onOpen(release?.page ?? RELEASES)}>
+          <NotesIcon size={15} />
+          {t.updateNotes}
+        </button>
+        <button type="button" className="link-button" onClick={() => u.onOpen(WEBSITE)}>
+          <GlobeIcon size={15} />
+          {t.aboutWebsite}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** A note asking for a star on GitHub; closed for as long as Settings stays open. */
+function StarNote({ t, onOpen }: { t: Strings; onOpen: (url: string) => void }) {
+  const [open, setOpen] = useState(true);
+  if (!open) return null;
+  return (
+    <aside className="star-note" aria-label={t.starTitle}>
+      <span className="star" aria-hidden="true">
+        ⭐
+      </span>
+      <span className="star-text">{t.starAsk}</span>
+      <button type="button" className="link-button" onClick={() => onOpen(REPOSITORY)}>
+        <GitHubIcon size={15} />
+        {t.starButton}
+      </button>
+      <button
+        type="button"
+        className="icon-button star-close"
+        aria-label={t.close}
+        title={t.close}
+        onClick={() => setOpen(false)}
+      >
+        ×
+      </button>
+    </aside>
+  );
 }
 
 /** Characters that look alike in some fonts, shown in the chosen one. */
@@ -36,7 +150,9 @@ const LANGUAGES: Array<[Language, string | null]> = [
  * App preferences. Choices apply at once; the number fields apply when
  * they lose focus or Enter is pressed, clamped to their range.
  */
-export function SettingsPanel({ t, prefs, onChange, loadFonts }: Props) {
+export function SettingsPanel({ t, prefs, onChange, loadFonts, updates }: Props) {
+  // With a newer version out, Settings opens on About, where it is offered.
+  const [tab, setTab] = useState<Tab>(updates.release ? "about" : "general");
   const [fonts, setFonts] = useState<FontList | null>(null);
   useEffect(() => {
     let gone = false;
@@ -85,9 +201,8 @@ export function SettingsPanel({ t, prefs, onChange, loadFonts }: Props) {
       />
     </label>
   );
-  return (
-    <section className="card settings-panel" aria-label={t.settingsTitle}>
-      <h2>{t.settingsTitle}</h2>
+  const general = (
+    <>
       <label>
         {t.theme}
         <select
@@ -168,6 +283,41 @@ export function SettingsPanel({ t, prefs, onChange, loadFonts }: Props) {
         />
         {t.alwaysOnTop}
       </label>
+    </>
+  );
+  const tabs: Array<[Tab, string]> = [
+    ["general", t.settingsGeneral],
+    ["about", t.settingsAbout],
+  ];
+  return (
+    <section className="settings-page" aria-label={t.settingsTitle}>
+      <nav className="settings-tabs" role="tablist" aria-label={t.settingsTitle}>
+        {tabs.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={`settings-tab-${id}`}
+            aria-selected={tab === id}
+            aria-controls="settings-tabpanel"
+            className={tab === id ? "active" : undefined}
+            onClick={() => setTab(id)}
+          >
+            {label}
+            {id === "about" && updates.release && <span className="badge-dot" aria-hidden="true" />}
+          </button>
+        ))}
+      </nav>
+      <div
+        className="card settings-panel"
+        role="tabpanel"
+        id="settings-tabpanel"
+        aria-labelledby={`settings-tab-${tab}`}
+      >
+        <h2>{tab === "general" ? t.settingsGeneral : t.settingsAbout}</h2>
+        {tab === "general" ? general : <About t={t} u={updates} />}
+      </div>
+      <StarNote t={t} onOpen={updates.onOpen} />
     </section>
   );
 }

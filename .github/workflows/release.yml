@@ -95,6 +95,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The app, serialbot-cli and MCP report the tag as their version
+      # (serialbot_core::version), not the crates' own 0.3.0.
+      - name: Set the version
+        shell: bash
+        run: echo "SERIALBOT_VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -160,6 +166,12 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+
+      # The app, serialbot-cli and MCP report the tag as their version
+      # (serialbot_core::version), not the crates' own 0.3.0.
+      - name: Set the version
+        shell: bash
+        run: echo "SERIALBOT_VERSION=${TAG#v}" >> "$GITHUB_ENV"
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'

@@ -1400,6 +1400,143 @@ mark.kw {
   min-width: 120px;
 }
 
+/* Settings: General / About on the left, the chosen one on the right */
+.settings-page {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 760px);
+  gap: 12px 16px;
+  align-items: start;
+}
+
+.settings-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-tabs button:hover {
+  background: var(--hover);
+}
+
+.settings-tabs button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.badge-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+  flex: none;
+}
+
+/* About */
+.about {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.about p {
+  margin: 0;
+}
+
+.about-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.about-logo {
+  border-radius: 12px;
+}
+
+.about-name {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.about-version {
+  font-size: 12px;
+}
+
+/* Beside the logo, at the right: any result, then the button. */
+.about-update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  margin-left: auto;
+}
+
+.update-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.update-button .badge-dot {
+  background: #fff;
+}
+
+.about .error-text {
+  color: var(--info);
+}
+
+/* The note asking for a star, under the panel */
+.star-note {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.star-note .star-text {
+  flex: 1 1 220px;
+}
+
+/* Small buttons with an icon: recent changes, website, Star on GitHub */
+.link-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.about-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.star-close {
+  font-size: 18px;
+  line-height: 1;
+}
+
 /* Bookmarks: a ☆ at the start of each row, shown on hover or when set */
 .line .bm {
   margin-right: 0.5ch;
