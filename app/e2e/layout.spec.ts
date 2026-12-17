@@ -206,3 +206,34 @@ for (const locale of ["en-US", "zh-CN"]) {
     });
   }
 }
+
+// The status bar of the default main window and of a session window, with a
+// long port name, a raised read priority and six-figure byte counts: only
+// the port and state may be cut short (their title has them whole).
+for (const locale of ["en-US", "zh-CN"]) {
+  for (const [width, height, hash] of [
+    [1000, 720, ""],
+    [900, 640, "#session=1"],
+  ] as const) {
+    test(`${locale}: the status bar shows each part whole at ${width} × ${height}${hash}`, async ({
+      browser,
+    }) => {
+      const context = await browser.newContext({ locale, viewport: { width, height } });
+      const page = await context.newPage();
+      await page.goto(`/e2e/harness.html?busy${hash}`);
+      const state = page.locator(".statusbar .state.open");
+      await expect(state).toBeVisible();
+      await expect(page.locator(".statusbar")).toContainText("987654");
+      await expect(state).toHaveAttribute("title", /\/dev\/tty\.usbserial-A50285BI/);
+      const cut = await page
+        .locator(".statusbar > :not(.state)")
+        .evaluateAll((parts) =>
+          parts
+            .filter((p) => p.scrollWidth > p.clientWidth + 0.5)
+            .map((p) => `"${p.textContent?.trim()}" ${p.clientWidth}/${p.scrollWidth} px`),
+        );
+      expect(cut, "status bar parts cut short").toEqual([]);
+      await context.close();
+    });
+  }
+}
