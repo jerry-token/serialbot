@@ -52,6 +52,27 @@ export interface PortInfo {
   manufacturer: string | null;
   product: string | null;
   serialNumber: string | null;
+  /** The name the user gave the device, if any. */
+  name?: string | null;
+  /** How the name finds the device: by USB serial number in any socket, or by the socket. */
+  nameBinding?: NameBinding | null;
+}
+
+export type NameBinding = "serial" | "location";
+
+/** A name the user gave a device, with where it stands now. */
+export interface PortName {
+  name: string;
+  binding: NameBinding;
+  /** The port the device was last seen as. */
+  lastPort: string;
+  /**
+   * `bound`: the device is `ports[0]`; `missing`: not plugged in;
+   * `ambiguous`: all of `ports` report its serial number, so none gets the
+   * name; `other_device`: another device is in its socket (`ports[0]`).
+   */
+  status: "bound" | "missing" | "ambiguous" | "other_device";
+  ports: string[];
 }
 
 export interface OpenRequest {
@@ -345,6 +366,12 @@ export type Unlisten = () => void;
 
 export interface Backend {
   listPorts(): Promise<PortInfo[]>;
+  /** Every name the user gave a device, with where it stands now. */
+  portNames(): Promise<PortName[]>;
+  /** Names the port (null removes its name); fails if another device has the name. */
+  setPortName(port: string, name: string | null): Promise<void>;
+  /** Forgets a name, also while its device is unplugged. */
+  removePortName(name: string): Promise<void>;
   /** This computer's IPv4 addresses, best first. */
   localAddresses(): Promise<LocalAddress[]>;
   listSessions(): Promise<SessionInfo[]>;
@@ -508,6 +535,9 @@ export interface Backend {
 /** The backend inside the Tauri app. Errors reject with the message string. */
 export const tauriBackend: Backend = {
   listPorts: () => invoke("list_ports"),
+  portNames: () => invoke("port_names"),
+  setPortName: (port, name) => invoke("set_port_name", { port, name }),
+  removePortName: (name) => invoke("remove_port_name", { name }),
   localAddresses: () => invoke("local_addresses"),
   listSessions: () => invoke("list_sessions"),
   openSession: (request) => invoke("open_session", { request }),
@@ -732,6 +762,16 @@ export function errorMessage(error: unknown): string {
 
 /** Port label for the picker, e.g. "COM3 — CP2102 (10c4:ea60)". */
 export function portLabel(port: PortInfo): string {
+  const device = deviceLabel(port);
+  return port.name ? `${port.name} · ${device}` : device;
+}
+
+/** The port's system name, then its saved name in brackets: `COM5 (host)`. */
+export function portTitle(port: Pick<PortInfo, "path" | "name">): string {
+  return port.name ? `${port.path} (${port.name})` : port.path;
+}
+
+function deviceLabel(port: PortInfo): string {
   const name = port.product ?? port.manufacturer;
   const ids =
     port.vid !== null && port.pid !== null

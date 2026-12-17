@@ -10,6 +10,7 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use serialbot_core::names::{NameBook, Port};
 use serialbot_core::transport::TransportError;
 use serialbot_core::transport::serial::{
     DataBits, FlowControl, Parity, PortInfo, PortKind, SerialConfig, StopBits,
@@ -109,6 +110,27 @@ pub struct PortDto {
     pub product: Option<String>,
     /// USB serial number.
     pub serial_number: Option<String>,
+    /// The name the user gave the device, if any.
+    pub name: Option<String>,
+    /// How the name finds the device: `"serial"` or `"location"`.
+    pub name_binding: Option<&'static str>,
+}
+
+/// A name the user gave a device, with where it stands now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortNameDto {
+    /// The name.
+    pub name: String,
+    /// `"serial"` or `"location"`.
+    pub binding: &'static str,
+    /// The port the device was last seen as.
+    pub last_port: String,
+    /// `"bound"`, `"missing"`, `"ambiguous"` or `"other_device"`.
+    pub status: &'static str,
+    /// The ports involved (the bound port, the matching ones, or the one
+    /// holding another device).
+    pub ports: Vec<String>,
 }
 
 impl From<PortInfo> for PortDto {
@@ -121,6 +143,8 @@ impl From<PortInfo> for PortDto {
             manufacturer: None,
             product: None,
             serial_number: None,
+            name: None,
+            name_binding: None,
         };
         match info.kind {
             PortKind::Usb {
@@ -387,6 +411,8 @@ pub struct AppState {
     decoders: crate::frames::Decoders,
     /// Where the user's protocol files are (`protocols` in the config folder).
     protocols_dir: std::sync::Mutex<Option<std::path::PathBuf>>,
+    /// The names the user gave ports (`ports.json` in the config folder).
+    names: std::sync::Mutex<Arc<NameBook>>,
 }
 
 /// A description to start a protocol from.
@@ -459,6 +485,118 @@ impl AppState {
             sequences: Sequences::default(),
             decoders: crate::frames::Decoders::default(),
             protocols_dir: std::sync::Mutex::new(None),
+            names: std::sync::Mutex::new(Arc::new(NameBook::default())),
+        }
+    }
+
+    /// Keeps port names in `book`, and lets lost sessions follow named
+    /// devices that come back under another port name.
+    pub fn set_names(&self, book: Arc<NameBook>) {
+        self.manager
+            .set_port_finder(serialbot_core::names::port_finder(
+                Arc::clone(&book),
+                Arc::clone(&self.list_ports),
+            ));
+        *self
+            .names
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = book;
+    }
+
+    /// The port names, shared with the MCP server.
+    pub fn names(&self) -> Arc<NameBook> {
+        Arc::clone(
+            &self
+                .names
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    }
+
+    /// The ports present, as names see them.
+    fn present(&self) -> Result<Vec<Port>, String> {
+        (self.list_ports)()
+            .map(|infos| Port::all(&infos))
+            .map_err(|e| e.to_string())
+    }
+
+    /// Every saved port name with where it stands now.
+    pub fn port_names(&self) -> Result<Vec<PortNameDto>, String> {
+        let present = self.present()?;
+        Ok(self
+            .names()
+            .get()
+            .resolve(&present)
+            .into_iter()
+            .map(|(saved, status)| PortNameDto {
+                name: saved.name,
+                binding: saved.by.as_str(),
+                last_port: saved.port,
+                status: status.as_str(),
+                ports: status.ports(),
+            })
+            .collect())
+    }
+
+    /// Names the port at `port` (`None` removes its name). Sessions on the
+    /// port take the name as their alias, unless another session has it.
+    pub fn set_port_name(&self, port: &str, name: Option<&str>) -> Result<(), String> {
+        let present = self.present()?;
+        let book = self.names();
+        let name = if let Some(name) = name {
+            book.update(|n| n.set(&present, port, name))
+                .map_err(|e| e.to_string())?;
+            book.get().name_of(&present, port).map(|n| n.0)
+        } else {
+            book.update(|n| Ok(n.clear(&present, port)))
+                .map_err(|e| e.to_string())?;
+            None
+        };
+        for s in self.manager.list() {
+            if s.info.name == port && s.state != SessionState::Closed {
+                let alias = name.clone().filter(|n| {
+                    s.alias.as_ref() == Some(n) || self.manager.find_by_alias(n).is_err()
+                });
+                let _ = self.manager.set_alias(s.id, alias);
+            }
+        }
+        Ok(())
+    }
+
+    /// Forgets a saved name, even while its device is unplugged; sessions
+    /// with it as their alias lose it.
+    pub fn remove_port_name(&self, name: &str) -> Result<(), String> {
+        self.names()
+            .update(|n| Ok(n.remove(name)))
+            .map_err(|e| e.to_string())?;
+        for s in self.manager.list() {
+            if s.alias.as_deref() == Some(name) {
+                let _ = self.manager.set_alias(s.id, None);
+            }
+        }
+        Ok(())
+    }
+
+    /// Gives a session without an alias the saved name of its port, if no
+    /// other session has that name.
+    fn apply_name(&self, id: SessionId) {
+        let Some(summary) = self.manager.list().into_iter().find(|s| s.id == id) else {
+            return;
+        };
+        if summary.alias.is_some() {
+            return;
+        }
+        let book = self.names();
+        if book.get().names.is_empty() {
+            return;
+        }
+        let Ok(present) = self.present() else {
+            return;
+        };
+        if let Some((name, _)) = book.get().name_of(&present, &summary.info.name)
+            && self.manager.find_by_alias(&name).is_err()
+        {
+            let _ = self.manager.set_alias(id, Some(name));
         }
     }
 
@@ -487,9 +625,23 @@ impl AppState {
 
     /// Ports present on the machine.
     pub fn ports(&self) -> Result<Vec<PortDto>, String> {
-        (self.list_ports)()
-            .map(|ports| ports.into_iter().map(Into::into).collect())
-            .map_err(|e| e.to_string())
+        let infos = (self.list_ports)().map_err(|e| e.to_string())?;
+        let present = Port::all(&infos);
+        let book = self.names();
+        book.note_ports(&present);
+        let saved = book.get();
+        Ok(infos
+            .into_iter()
+            .map(|info| {
+                let named = saved.name_of(&present, &info.path);
+                let mut dto = PortDto::from(info);
+                if let Some((name, by)) = named {
+                    dto.name = Some(name);
+                    dto.name_binding = Some(by.as_str());
+                }
+                dto
+            })
+            .collect())
     }
 
     /// Opens a port. A closed or lost session on the same port (the one
@@ -522,6 +674,7 @@ impl AppState {
         self.manager
             .set_auto_reconnect(id, request.auto_reconnect)
             .map_err(|e| e.to_string())?;
+        self.apply_name(id);
         self.manager
             .list()
             .iter()
@@ -1209,6 +1362,62 @@ mod tests {
         let kinds: Vec<&str> = ports.iter().map(|p| p.kind).collect();
         assert_eq!(kinds, ["usb", "bluetooth", "pci", "unknown"]);
         assert_eq!(ports[3].vid, None);
+    }
+
+    #[test]
+    fn ports_keep_the_names_the_user_gives_them() {
+        let dir = std::env::temp_dir().join(format!("serialbot-app-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join(serialbot_core::names::FILE_NAME);
+        let (app, _) = state();
+        app.set_names(Arc::new(NameBook::open(file.clone())));
+        assert_eq!(app.ports().unwrap()[0].name, None);
+        assert!(app.port_names().unwrap().is_empty());
+
+        app.set_port_name("mock0", Some("主机")).unwrap();
+        let ports = app.ports().unwrap();
+        assert_eq!(ports[0].name.as_deref(), Some("主机"));
+        assert_eq!(ports[0].name_binding, Some("serial"));
+        // Opening the port brings its name along as the session's alias.
+        let session = app.open(&request("mock0")).unwrap();
+        assert_eq!(session.alias.as_deref(), Some("主机"));
+        // Renaming the port renames its session.
+        app.set_port_name("mock0", Some("host")).unwrap();
+        assert_eq!(app.sessions()[0].alias.as_deref(), Some("host"));
+        let taken = app.set_port_name("pty", Some("host")).unwrap_err();
+        assert!(taken.contains("already used by mock0"), "{taken}");
+        assert!(
+            app.set_port_name("gone", Some("x"))
+                .unwrap_err()
+                .contains("no port gone")
+        );
+        assert_eq!(
+            app.port_names().unwrap(),
+            [PortNameDto {
+                name: "host".into(),
+                binding: "serial",
+                last_port: "mock0".into(),
+                status: "bound",
+                ports: vec!["mock0".into()],
+            }]
+        );
+        // The names outlive the app.
+        let (again, _) = state();
+        again.set_names(Arc::new(NameBook::open(file.clone())));
+        assert_eq!(again.ports().unwrap()[0].name.as_deref(), Some("host"));
+
+        app.set_port_name("mock0", None).unwrap();
+        assert_eq!(app.sessions()[0].alias, None);
+        assert_eq!(app.ports().unwrap()[0].name, None);
+        app.set_port_name("pty", Some("console")).unwrap();
+        assert_eq!(app.port_names().unwrap()[0].binding, "location");
+        app.set_port_name("mock0", Some("console-2")).unwrap();
+        assert_eq!(app.sessions()[0].alias.as_deref(), Some("console-2"));
+        app.remove_port_name("console-2").unwrap();
+        assert_eq!(app.sessions()[0].alias, None);
+        app.remove_port_name("console").unwrap();
+        assert!(app.port_names().unwrap().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

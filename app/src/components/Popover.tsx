@@ -13,6 +13,8 @@ interface Props {
   /** Open the panel above the button (for controls near the bottom edge). */
   up?: boolean;
   disabled?: boolean;
+  /** Called each time the panel opens (to load what it shows). */
+  onOpen?: () => void;
   /** The panel's content; a function gets a callback that closes the panel. */
   children: ReactNode | ((close: () => void) => ReactNode);
 }
@@ -45,6 +47,7 @@ export function Popover({
   alignRight = false,
   up = false,
   disabled = false,
+  onOpen,
   children,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -95,7 +98,10 @@ export function Popover({
         title={label}
         aria-expanded={open}
         disabled={disabled}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          if (!open) onOpen?.();
+          setOpen(!open);
+        }}
       >
         {button}
       </button>

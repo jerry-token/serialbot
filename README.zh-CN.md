@@ -60,6 +60,7 @@ SerialBot 补上的就是这一环，让 Agent 直接面对设备：
 - 🗂️ 多个串口同时打开：每个串口一个标签页，各自有日志和收发计数；双击标签（或点 ⧉）可把该串口放到独立窗口里查看。关闭串口只停止收发，标签页和日志保留，再次打开会接着记录；标签上的 × 才关闭标签页。
 - 🌐 除了串口，还支持 TCP 客户端、TCP 服务端（可同时连多个客户端，发送时发给所有客户端，日志里标明谁发的）和 UDP，在连接栏最左边选择类型。「本机地址」会列出其他设备可以连接的地址，主机栏也会提示本机地址和用过的地址。
 - 🔁 拔掉串口再插上，会话自动接上；串口列表随插拔刷新。
+- 🏷️ **串口名字**：用串口列表旁的 🏷 按钮给串口起名，比如「主机」。串口号变了，名字仍然跟着设备：SerialBot 按 USB 序列号认出设备；没有唯一序列号的转换器（多数 CH340 板子）则按所插的 USB 口来认，HUB 也算在内。标签和窗口会显示这个名字；会话丢了设备，会按新的串口号重新打开；AI 和 `serialbot-cli` 都能用名字打开串口。名字对不上时，SerialBot 不会乱套：两个设备报告同一个序列号，或者原来的 USB 口上换了别的设备，名字都会先空着，等你重新指定。
 - 🎛️ DTR / RTS 开关，CTS / DSR / RI / CD 指示灯，**BRK** 发送 BREAK，**⏱** 执行带时间的 DTR/RTS 时序（例如复位脉冲 `DTR=0 RTS=1, 100, RTS=0`），每次变化都记在日志里。
 
 **接收**
@@ -208,8 +209,8 @@ Windows 上 command 填 `serialbot.exe` 的路径（安装版或免安装版都�
 
 | 工具 | 作用 |
 |---|---|
-| `port.list` / `session.list` | 列出串口 / 已打开的会话 |
-| `session.open` | 打开串口（可以起个别名，比如 `esp32`） |
+| `port.list` / `session.list` | 列出串口和你起的名字 / 列出已打开的会话 |
+| `session.open` | 用系统名或你起的名字打开串口（还可以起个别名，比如 `esp32`） |
 | `io.write` / `io.read` | 发送数据 / 按游标读取带时间戳的日志 |
 | `io.wait_for` | 等待接收内容匹配某个正则表达式 |
 | `io.send_and_expect` | 发送一条命令并等待期望的回复 |
@@ -218,7 +219,7 @@ Windows 上 command 填 `serialbot.exe` 的路径（安装版或免安装版都�
 | `session.release` / `session.reopen` | 把端口让给其他工具（如烧录器）再取回，日志接着记 |
 | `session.configure` | 不断开连接，直接修改波特率 |
 | `log.mark` / `log.query` | 插入命名标记；汇总或搜索标记之后的日志 |
-| `command.list` / `command.call` | 其余命令：改别名、自动重连、发送 BREAK |
+| `command.list` / `command.call` | 其余命令：改会话别名、保存串口名字、自动重连、发送 BREAK |
 
 ### 🪙 更省 token：实测数据
 
@@ -276,6 +277,7 @@ serialbot-cli mcp serve                               # 不打开 App 也能运�
 - **`open`** 可以替代 minicom/picocom：`Ctrl+A` 加字母的含义相同（`X` 退出、`L` 保存日志、`S` 发送文件、`1`/`2` DTR/RTS……），输入框支持历史和 Ctrl+R 搜索，`/` 命令可按 Tab 补全（`/frame` 按字段值组帧），原始模式可跑 shell 和 vim，设备拔插后自动重连。输出重定向到管道时，它就是一个普通的管道。
 - **`tui`** 最多同时显示四个会话，可左右或上下分屏（`Ctrl+A |`、`Ctrl+A -`、`Ctrl+A ←/→`、鼠标），并带会话列表和历史回看。`Ctrl+A V` 把数据里的数值画成波形（`name=value`、数字列，`--plot 'temp=([0-9.]+)'`，或用 `--plot justfloat` 读 VOFA+ 帧），最多 6 条曲线，用颜色**和**点形区分。`--mcp` 打开 AI 面板，按 `y`/`s` 允许、`n` 拒绝智能体的修改操作。`/groups <文件>` 显示 App 导出的命令分组。
 - **`app:` 端口**：用来使用 App 已打开的串口。`serialbot-cli monitor app:COM3`（或 `app:<别名>`）会通过 App 的 MCP 服务收发，串口和日志仍由 App 持有，脚本照样能发送和读取。App 需要打开 MCP 服务；每次改动前它都会先询问你，和对待 AI 智能体一样。
+- **串口名字**：在 App 里起的名字，所有命令都能用，比如 `serialbot-cli open 主机`；`ports` 会多显示一列名称。
 - **`mcp serve`** 的 token 保存在 App 设置旁边的 `cli.json`；`mcp stdio` 是给 Claude Desktop 用的桥接，优先连到 `mcp serve`，它没有运行时再连到 App。
 - 退出码便于写脚本：0 成功、1 超时、2 参数错误、3 串口被占用或不存在、4 设备断开。
 - 提示文字跟随系统语言（中文或英文）。`serialbot-cli completions bash|zsh|fish|powershell` 输出命令补全脚本。
@@ -295,6 +297,7 @@ serialbot-cli mcp serve                               # 不打开 App 也能运�
 - [x] 测试序列：send / expect 脚本跑 N 轮，生成报告
 - [x] 帧解析：Modbus RTU、SLCAN，以及用 TOML 描述的自定义协议
 - [x] 按字段值组帧：App、终端和 AI 都能用
+- [x] 跟着设备走的串口名字
 - [ ] 内置 AI 助手「小波」
 - [ ] JS 脚本
 - [ ] BLE

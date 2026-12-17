@@ -34,6 +34,7 @@ import type {
   SessionStateName,
   SequenceStatus,
   SignalsInfo,
+  PortName,
 } from "./api";
 import type { AppInfo } from "./update";
 
@@ -118,7 +119,42 @@ class FakeBackend implements Backend {
   }
   async listPorts() {
     if (this.failList) throw "permission denied: udev";
-    return this.ports;
+    // Like the app: each port carries the name bound to it.
+    return this.ports.map((p) => {
+      const bound = this.names.find((n) => n.status === "bound" && n.ports[0] === p.path);
+      return bound ? { ...p, name: bound.name, nameBinding: bound.binding } : p;
+    });
+  }
+
+  /** Saved port names, as the backend reports them. */
+  names: PortName[] = [];
+  failNames = false;
+  async portNames() {
+    if (this.failNames) throw "names file unreadable";
+    return this.names;
+  }
+  async setPortName(port: string, name: string | null) {
+    const others = this.names.filter((n) => n.ports[0] !== port || n.status !== "bound");
+    if (name !== null) {
+      const taken = others.find((n) => n.name === name);
+      if (taken) throw `the name "${name}" is already used by ${taken.lastPort}`;
+      const usb = this.ports.find((p) => p.path === port)?.serialNumber;
+      others.push({
+        name,
+        binding: usb ? "serial" : "location",
+        lastPort: port,
+        status: "bound",
+        ports: [port],
+      });
+    }
+    this.names = others;
+    for (const s of this.sessions.values()) {
+      if (s.info.port === port) s.info = { ...s.info, alias: name };
+    }
+    this.notify([]);
+  }
+  async removePortName(name: string) {
+    this.names = this.names.filter((n) => n.name !== name);
   }
 
   async listSessions() {
@@ -1204,6 +1240,69 @@ describe("App", () => {
     expect(screen.queryByRole("option", { name: /^COM3/ })).toBeNull();
     act(() => backend.changePorts([com7]));
     await waitFor(() => expect(screen.getByLabelText("Port")).toHaveValue("COM7"));
+  });
+
+  it("names a port, shows the name and lists names whose device is not here", async () => {
+    const { backend, user } = setup();
+    await waitFor(() => expect(screen.getByLabelText("Port")).toHaveValue("COM3"));
+    expect(screen.getByLabelText("Port")).toHaveAttribute("title", "COM3");
+    await user.click(screen.getByRole("button", { name: "Name this port" }));
+    const panel = screen.getByRole("dialog", { name: "Name this port" });
+    expect(within(panel).getByText(/AI agents can open the port by it/)).toBeInTheDocument();
+    const save = within(panel).getByRole("button", { name: "Save name" });
+    expect(save).toBeDisabled();
+    expect(within(panel).queryByRole("button", { name: "Remove name" })).toBeNull();
+    await user.type(within(panel).getByRole("textbox"), "  主机 ");
+    await user.click(save);
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: "主机 · COM3 — CH340 (1a86:7523)" })).toBeInTheDocument(),
+    );
+    expect(backend.names[0]).toMatchObject({ name: "主机", binding: "location" });
+    expect(screen.getByLabelText("Port")).toHaveAttribute("title", "COM3 (主机)");
+    expect(within(panel).getByText(/by the USB socket it is plugged in/)).toBeInTheDocument();
+
+    // Opening the port gives its tab the name.
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(status()).toHaveTextContent("COM3 · Open"));
+    await user.click(screen.getByRole("button", { name: "Name this port" }));
+    let open = screen.getByRole("dialog", { name: "Name this port" });
+    await user.click(within(open).getByRole("button", { name: "Remove name" }));
+    await waitFor(() => expect(screen.getByLabelText("Port")).toHaveAttribute("title", "COM3"));
+    expect(backend.names).toEqual([]);
+
+    // A name another device has is refused with the reason.
+    backend.names = [
+      { name: "gateway", binding: "serial", lastPort: "COM12", status: "missing", ports: [] },
+      {
+        name: "twin",
+        binding: "serial",
+        lastPort: "COM5",
+        status: "ambiguous",
+        ports: ["COM5", "COM6"],
+      },
+      { name: "psu", binding: "location", lastPort: "COM9", status: "other_device", ports: ["COM9"] },
+    ];
+    await user.selectOptions(screen.getByLabelText("Port"), "COM4");
+    await user.click(screen.getByRole("button", { name: "Name this port" }));
+    open = await screen.findByRole("dialog", { name: "Name this port" });
+    await user.type(within(open).getByRole("textbox"), "gateway");
+    await user.click(within(open).getByRole("button", { name: "Save name" }));
+    expect(await within(open).findByRole("alert")).toHaveTextContent(
+      'the name "gateway" is already used by COM12',
+    );
+    // The names that no port carries now say why, and can be forgotten.
+    await waitFor(() => expect(within(open).getAllByRole("listitem")).toHaveLength(3));
+    expect(within(open).getByText("The device is not plugged in. It was last seen as COM12.")).toBeInTheDocument();
+    expect(within(open).getByText(/same serial number \(COM5, COM6\)/)).toBeInTheDocument();
+    expect(within(open).getByText("Another device is now in its socket (COM9).")).toBeInTheDocument();
+    const gateway = within(open).getByText("gateway").closest("li") as HTMLElement;
+    await user.click(within(gateway).getByRole("button", { name: "Remove name" }));
+    await waitFor(() => expect(within(open).getAllByRole("listitem")).toHaveLength(2));
+    expect(within(open).queryByRole("alert")).toBeNull();
+    // An unreadable names file leaves the panel as it was.
+    backend.failNames = true;
+    act(() => backend.changePorts([...PORTS]));
+    await waitFor(() => expect(within(open).getAllByRole("listitem")).toHaveLength(2));
   });
 
   it("keeps commands, sends one and runs a group in order", async () => {

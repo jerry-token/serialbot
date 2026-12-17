@@ -60,6 +60,7 @@ You stay in charge. Every change to a port needs your approval, and every line t
 - 🗂️ Many ports at once: one tab per port, each with its own log and counters; double-click a tab (or ⧉) to watch that port in a window of its own. Close stops the port but keeps the tab and log; Open continues there, and × on the tab closes it.
 - 🌐 TCP client, TCP server (several clients at once; sending goes to all of them, and the log shows who sent what) and UDP besides serial ports; pick the type at the left of the connection bar. "This computer's addresses" lists the addresses other devices can reach, and the host field suggests them and hosts used before.
 - 🔁 Unplug and replug the adapter and the session carries on; the port list follows hot-plug.
+- 🏷️ **Port names**: give a port a name such as `host` with 🏷 next to the port list. The name follows the device when its port number changes: SerialBot knows a device by its USB serial number, or, for adapters without a unique one (most CH340 boards), by the USB socket it is plugged in, hubs included. Tabs and windows show the name, a session that loses its device reopens it under its new port number, and AI agents and `serialbot-cli` open the port by name. SerialBot never gives a name to a port it does not match: when two devices report the same serial number, or another device sits in the socket, the name waits until you name the port again.
 - 🎛️ DTR / RTS switches, CTS / DSR / RI / CD lamps, **BRK** for a BREAK, and **⏱** for a timed DTR/RTS sequence such as `DTR=0 RTS=1, 100, RTS=0` (a reset pulse). Every change is marked in the log.
 
 **Receive**
@@ -208,8 +209,8 @@ On Windows the command is the path of `serialbot.exe` (installed or portable); o
 
 | Tool | What it does |
 |---|---|
-| `port.list` / `session.list` | List ports / open sessions |
-| `session.open` | Open a port (optionally with an alias such as `esp32`) |
+| `port.list` / `session.list` | List ports with the names you gave them / list open sessions |
+| `session.open` | Open a port by its system name or its saved name (optionally with an alias such as `esp32`) |
 | `io.write` / `io.read` | Send data / read the timestamped log from a cursor |
 | `io.wait_for` | Wait until received data matches a regex |
 | `io.send_and_expect` | Send a command and wait for the expected reply |
@@ -218,7 +219,7 @@ On Windows the command is the path of `serialbot.exe` (installed or portable); o
 | `session.release` / `session.reopen` | Hand the port to another tool (a flasher) and take it back; the log continues |
 | `session.configure` | Change the baud rate without closing the port |
 | `log.mark` / `log.query` | Set a named marker; summarize or search what happened after it |
-| `command.list` / `command.call` | Further commands: rename, auto-reconnect, send BREAK |
+| `command.list` / `command.call` | Further commands: rename a session, save a port's name, auto-reconnect, send BREAK |
 
 ### 🪙 Fewer tokens, measured
 
@@ -276,6 +277,7 @@ serialbot-cli mcp serve                               # MCP server without the a
 - **`open`** replaces minicom/picocom: the same `Ctrl+A` letters (`X` quit, `L` log, `S` send a file, `1`/`2` DTR/RTS …), an input box with history and Ctrl+R, `/` commands with Tab completion (`/frame` builds a frame from field values), raw mode for shells and vim, and reconnecting when the device comes back. When its input or output is piped, it acts as a plain pipe.
 - **`tui`** shows up to four sessions side by side or stacked (`Ctrl+A |`, `Ctrl+A -`, `Ctrl+A ←/→`, mouse), with a session list and scrollback. `Ctrl+A V` draws a waveform of the numbers in the data (`name=value`, number columns, `--plot 'temp=([0-9.]+)'`, or `--plot justfloat` for VOFA+ frames), up to six curves told apart by color *and* point shape. `--mcp` adds the AI panel, where an agent's changes are allowed with `y`/`s` or refused with `n`. `/groups <file>` shows the app's exported command groups.
 - **`app:` ports** reach a port the app has open: `serialbot-cli monitor app:COM3` (or `app:<alias>`) goes through the app's MCP server, so the app keeps the port and its log while scripts send and read. The app needs its MCP server on, and it asks before each change, as it does for an AI agent.
+- **Port names** given in the app work in every command, as in `serialbot-cli open host`, and `ports` shows them in a NAME column.
 - **`mcp serve`** keeps its token in `cli.json` next to the app's settings; `mcp stdio` is the bridge for Claude Desktop, to `mcp serve` or, if it is not running, the app.
 - Exit codes for scripts: 0 ok, 1 timeout, 2 bad arguments, 3 port busy or missing, 4 device gone.
 - Messages follow the system language (English or Chinese). `serialbot-cli completions bash|zsh|fish|powershell` prints completions.
@@ -295,6 +297,7 @@ serialbot-cli mcp serve                               # MCP server without the a
 - [x] Test sequences: send / expect scripts run N times, with a report
 - [x] Frame decoding: Modbus RTU, SLCAN and your own protocols in TOML
 - [x] Frame building from field values, in the app, the terminal and for AI
+- [x] Port names that follow the device
 - [ ] Built-in AI assistant "Bo"
 - [ ] JS scripts
 - [ ] BLE

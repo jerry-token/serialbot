@@ -68,6 +68,8 @@ pub struct Strings {
     pub port: &'static str,
     /// Heading of the device column.
     pub device: &'static str,
+    /// Heading of the column of names given in the app.
+    pub name: &'static str,
     /// Kind of a USB port without product name.
     pub usb: &'static str,
     /// Kind of a Bluetooth port.
@@ -447,6 +449,7 @@ static EN: Strings = Strings {
     no_ports: "No serial ports found.",
     port: "PORT",
     device: "DEVICE",
+    name: "NAME",
     usb: "USB",
     bluetooth: "Bluetooth",
     pci: "on-board / PCI",
@@ -792,6 +795,7 @@ static ZH: Strings = Strings {
     no_ports: "没有找到串口。",
     port: "端口",
     device: "设备",
+    name: "名称",
     usb: "USB",
     bluetooth: "蓝牙",
     pci: "板载 / PCI",

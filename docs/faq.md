@@ -21,6 +21,18 @@ Check that flow control is "None" (under `8N1 ▾`). With RTS/CTS flow control o
 
 Only one program can open a serial port at a time. Close the other program that holds it (another serial tool, or `serialbot-cli`), or use `serialbot-cli`'s `app:` ports to share the port the app already holds.
 
+## My board's port number keeps changing
+
+Give the port a name with 🏷 next to the port list (or have an AI agent call `port.name`). The name then follows the device, whatever number the system gives it:
+
+- A device with a unique USB serial number (FTDI, CP2102N, CH343/CH9102, the ESP32-S3's own USB port) is known by that number, in any USB socket and behind any hub.
+- A device without one (most CH340 boards) is known by the USB socket it is plugged in, including the chain of hubs. The order in which the computer numbers the ports does not matter, and neither does a reboot of the board or of the computer. Keep each board in its socket; if you move a whole hub to another socket, name its boards again.
+- Some cheap adapters all report the same serial number. SerialBot notices this when you give the name and falls back to the socket.
+- When two devices match one name, or another device sits in the remembered socket, SerialBot gives the name to neither and says why next to 🏷. It never guesses.
+- A board that changes its USB identity in download mode (another product id, or a USB drive such as RP2040's BOOTSEL) shows its name as not plugged in meanwhile, and gets it back in normal mode. Give the download-mode port a name of its own if you use it often.
+
+An open session whose device comes back under another port number reopens it there, and its log carries on. The names are kept in `ports.json` next to the app's settings, and `serialbot-cli` reads them too.
+
 ## My question is not here
 
 Open an [issue](https://github.com/jerry-token/serialbot/issues) with a screenshot, your OS and your USB-serial chip.

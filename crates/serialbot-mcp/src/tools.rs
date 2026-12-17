@@ -27,6 +27,8 @@ use serialbot_core::{
     SessionSummary, WaitMatch,
 };
 
+use serialbot_core::names::{NameBook, NameError, Port, Status};
+
 use crate::guard::{self, Action, AllowAll, Guard};
 use crate::payload::{self, Format};
 
@@ -72,6 +74,7 @@ pub(crate) const DEFAULT_QUERY_BYTES: usize = 16 * 1024;
 pub struct SerialTools {
     manager: Arc<SessionManager>,
     list_ports: Arc<PortLister>,
+    names: Arc<NameBook>,
     guard: Arc<dyn Guard>,
     protocols_dir: Option<std::path::PathBuf>,
     tool_router: ToolRouter<Self>,
@@ -117,7 +120,8 @@ pub(crate) enum FlowControlArg {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub(crate) struct OpenArgs {
     /// OS name of the port as listed by port.list, e.g. "COM3" or
-    /// "/dev/ttyUSB0"; or a network endpoint: "tcp://host:port",
+    /// "/dev/ttyUSB0", or the name the user gave it (port.list `name`);
+    /// or a network endpoint: "tcp://host:port",
     /// "tcp-server://addr:port" (up to 16 clients; writes go to all) or
     /// "udp://host:port?local=addr:port". Line settings are ignored for
     /// network endpoints.
@@ -426,6 +430,26 @@ pub(crate) struct PortOut {
     pub product: Option<String>,
     /// Id of the open session using this port, if any.
     pub session: Option<String>,
+    /// The name the user gave this device, if any; session.open takes it.
+    pub name: Option<String>,
+    /// How the name finds the device: `serial` (USB serial number, any
+    /// socket) or `location` (the USB socket it is plugged in).
+    pub name_binding: Option<String>,
+}
+
+/// A saved port name no present port carries.
+#[derive(Debug, Serialize, JsonSchema)]
+pub(crate) struct UnboundNameOut {
+    /// The name.
+    pub name: String,
+    /// The port the device was last seen as.
+    pub last_port: String,
+    /// `missing` (not plugged in), `ambiguous` (several ports report the
+    /// same serial number; do not guess, ask the user) or `other_device`
+    /// (another device sits in the remembered socket).
+    pub reason: String,
+    /// The ports involved, for `ambiguous` and `other_device`.
+    pub ports: Vec<String>,
 }
 
 /// Result of `port.list`.
@@ -433,6 +457,8 @@ pub(crate) struct PortOut {
 pub(crate) struct PortsOut {
     /// Ports present on the machine.
     pub ports: Vec<PortOut>,
+    /// Names the user gave devices that no present port carries now.
+    pub unbound_names: Vec<UnboundNameOut>,
 }
 
 /// Result of `io.write`.
@@ -746,6 +772,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         r#"{"session":"s1","on":true}"#,
     ),
     (
+        "port.name",
+        "Give a serial port a name the user keeps across restarts (null removes it). port is the OS name, a session or the current name. The name then appears in port.list and the app, and session.open takes it.",
+        r#"{"port":"COM5","name":"host"}"#,
+    ),
+    (
         "io.break",
         "Hold a BREAK condition on the line for ms milliseconds (1 to 5000, default 250).",
         r#"{"session":"s1","ms":250}"#,
@@ -766,6 +797,8 @@ fn port_out(info: PortInfo, sessions: &[SessionSummary]) -> PortOut {
         manufacturer: None,
         product: None,
         session,
+        name: None,
+        name_binding: None,
     };
     out.kind = match info.kind {
         PortKind::Usb {
@@ -799,10 +832,20 @@ impl SerialTools {
         Self {
             manager,
             list_ports,
+            names: Arc::new(NameBook::default()),
             guard: Arc::new(AllowAll),
             protocols_dir: None,
             tool_router: Self::tool_router() + Self::more_tools(),
         }
+    }
+
+    /// Uses the port names the user keeps in `names`: `port.list` shows
+    /// them, `session.open` takes them, opened ports get them as aliases,
+    /// and the `port.name` command changes them.
+    #[must_use]
+    pub fn with_names(mut self, names: Arc<NameBook>) -> Self {
+        self.names = names;
+        self
     }
 
     /// Lets `io.read` decode with the user's protocol files in `dir` too
@@ -834,7 +877,7 @@ impl SerialTools {
         let action = Action {
             tool: tool.into(),
             session: session.map(Session::id),
-            port: session.map_or_else(|| port.to_owned(), |s| s.info().name.clone()),
+            port: session.map_or_else(|| port.to_owned(), |s| s.info().name),
             detail,
         };
         self.guard.approve(action).await
@@ -857,6 +900,132 @@ impl SerialTools {
             ));
         }
         Ok(session)
+    }
+
+    /// The present ports, as names see them.
+    async fn present_ports(&self) -> Result<Vec<Port>, String> {
+        let lister = Arc::clone(&self.list_ports);
+        let infos = blocking(move || lister().map_err(|e| e.to_string())).await?;
+        Ok(Port::all(&infos))
+    }
+
+    /// For a serial `port`: the path it names and the saved name of that
+    /// path, if any. `port` may be a saved name; an unbound one is an
+    /// error. Network endpoints and unnamed ports give `None`.
+    async fn saved_name(&self, port: &str) -> Result<Option<(String, String)>, String> {
+        if port.contains("://") || self.names.get().names.is_empty() {
+            return Ok(None);
+        }
+        let present = self.present_ports().await?;
+        self.names.note_ports(&present);
+        let names = self.names.get();
+        let path = match names.port_of(&present, port) {
+            Ok(path) => path,
+            Err(NameError::Unknown(_)) => port.to_owned(),
+            Err(e) => return Err(e.to_string()),
+        };
+        Ok(names.name_of(&present, &path).map(|(name, _)| (path, name)))
+    }
+
+    /// The `port.name` command: names (or with a null `name`, unnames) the
+    /// port given by OS name, session or current name, after the user
+    /// approves. A saved name can be removed while its device is unplugged.
+    async fn name_port(
+        &self,
+        port: serde_json::Value,
+        name: serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        let port = port
+            .as_str()
+            .filter(|p| !p.is_empty())
+            .ok_or("args.port is required: a port, a session or a port name")?
+            .to_owned();
+        let name = match name {
+            serde_json::Value::Null => None,
+            serde_json::Value::String(n) => Some(n),
+            _ => return Err("args.name must be a string, or null to remove the name".into()),
+        };
+        let present = self.present_ports().await?;
+        let names = self.names.get();
+        if name.is_none()
+            && let Some(saved) = names.names.iter().find(|n| n.name == port)
+        {
+            let last = saved.port.clone();
+            self.ask(
+                "command.call port.name",
+                None,
+                &last,
+                "remove its name".into(),
+            )
+            .await?;
+            self.names
+                .update(|n| Ok(n.remove(&port)))
+                .map_err(|e| e.to_string())?;
+            for s in self.manager.list() {
+                if s.alias.as_deref() == Some(port.as_str()) {
+                    let _ = self.manager.set_alias(s.id, None);
+                }
+            }
+            return Ok(serde_json::json!({ "port": last, "name": null, "removed": port }));
+        }
+        let session = parse_session_id(&port)
+            .and_then(|id| self.manager.get(id).ok())
+            .or_else(|| self.manager.find_by_alias(&port).ok());
+        let path = match (session, names.port_of(&present, &port)) {
+            (Some(s), _) => s.info().name,
+            (None, Ok(path)) => path,
+            (None, Err(NameError::Unknown(_))) => port,
+            (None, Err(e)) => return Err(e.to_string()),
+        };
+        if !present.iter().any(|p| p.path == path) {
+            return Err(NameError::NoPort(path).to_string());
+        }
+        let detail = name
+            .as_deref()
+            .map_or("remove its name".into(), |n| format!("name it {n:?}"));
+        self.ask("command.call port.name", None, &path, detail)
+            .await?;
+        if let Some(name) = name {
+            let by = self
+                .names
+                .update(|n| n.set(&present, &path, &name))
+                .map_err(|e| e.to_string())?;
+            let name = self.names.get().name_of(&present, &path).map(|n| n.0);
+            self.rename_open_sessions(&path, name.as_deref());
+            return Ok(
+                serde_json::json!({ "port": path, "name": name, "name_binding": by.as_str() }),
+            );
+        }
+        let old = self
+            .names
+            .update(|n| Ok(n.clear(&present, &path)))
+            .map_err(|e| e.to_string())?;
+        if old.is_some() {
+            self.rename_open_sessions(&path, None);
+        }
+        Ok(serde_json::json!({ "port": path, "name": null, "removed": old }))
+    }
+
+    /// Gives the sessions on `path` the alias `name`, where no other
+    /// session has it.
+    fn rename_open_sessions(&self, path: &str, name: Option<&str>) {
+        for s in self.manager.list() {
+            if s.info.name == path && s.state != SessionState::Closed {
+                let alias = name.and_then(|n| {
+                    (self.free_alias(n).is_some() || s.alias.as_deref() == Some(n))
+                        .then(|| n.to_owned())
+                });
+                let _ = self.manager.set_alias(s.id, alias);
+            }
+        }
+    }
+
+    /// `name` if no session has it as its alias.
+    fn free_alias(&self, name: &str) -> Option<String> {
+        self.manager
+            .find_by_alias(name)
+            .is_err()
+            .then(|| name.to_owned())
     }
 
     /// The summary of one session as a tool result.
@@ -887,10 +1056,36 @@ impl SerialTools {
     )]
     async fn port_list(&self) -> Result<Json<PortsOut>, String> {
         let lister = Arc::clone(&self.list_ports);
-        let ports = blocking(move || lister().map_err(|e| e.to_string())).await?;
+        let infos = blocking(move || lister().map_err(|e| e.to_string())).await?;
+        let present = Port::all(&infos);
+        self.names.note_ports(&present);
+        let names = self.names.get();
         let sessions = self.manager.list();
+        let unbound_names = names
+            .resolve(&present)
+            .into_iter()
+            .filter(|(_, status)| !matches!(status, Status::Bound(_)))
+            .map(|(saved, status)| UnboundNameOut {
+                name: saved.name,
+                last_port: saved.port,
+                reason: status.as_str().into(),
+                ports: status.ports(),
+            })
+            .collect();
         Ok(Json(PortsOut {
-            ports: ports.into_iter().map(|p| port_out(p, &sessions)).collect(),
+            ports: infos
+                .into_iter()
+                .map(|p| {
+                    let named = names.name_of(&present, &p.path);
+                    let mut out = port_out(p, &sessions);
+                    if let Some((name, by)) = named {
+                        out.name = Some(name);
+                        out.name_binding = Some(by.as_str().into());
+                    }
+                    out
+                })
+                .collect(),
+            unbound_names,
         }))
     }
 
@@ -907,6 +1102,13 @@ impl SerialTools {
         &self,
         Parameters(args): Parameters<OpenArgs>,
     ) -> Result<Json<SessionOut>, String> {
+        let mut args = args;
+        if let Some((path, name)) = self.saved_name(&args.port).await? {
+            args.port = path;
+            if args.alias.is_none() {
+                args.alias = self.free_alias(&name);
+            }
+        }
         let mut config = SerialConfig::new(args.port, args.baud_rate);
         config.data_bits = data_bits(args.data_bits)?;
         config.stop_bits = stop_bits(args.stop_bits)?;
@@ -1363,6 +1565,10 @@ impl SerialTools {
         Parameters(call): Parameters<CallArgs>,
     ) -> Result<Json<CallOut>, String> {
         let arg = |key: &str| call.args.get(key).cloned().unwrap_or_default();
+        if call.name == "port.name" {
+            let result = self.name_port(arg("port"), arg("name")).await?;
+            return Ok(Json(CallOut { result }));
+        }
         let session_name = arg("session")
             .as_str()
             .map(str::to_owned)

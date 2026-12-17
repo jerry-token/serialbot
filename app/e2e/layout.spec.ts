@@ -237,3 +237,33 @@ for (const locale of ["en-US", "zh-CN"]) {
     });
   }
 }
+
+// The port-name panel with a long name and names that are unplugged,
+// ambiguous (two long macOS port names) or moved to another device.
+for (const locale of ["en-US", "zh-CN"]) {
+  for (const viewport of SIZES) {
+    test(`${locale}: the port-name panel fits at ${viewport.width} × ${viewport.height}`, async ({
+      browser,
+    }) => {
+      const context = await browser.newContext({ locale, viewport });
+      const page = await context.newPage();
+      await page.goto("/e2e/harness.html?names");
+      const select = page.locator(".port-select");
+      await expect(select).toHaveAttribute("title", "COM3 (主机-ESP32-S3-DevKitC-左边那块)");
+      await fits(page, "a named port");
+      await page.locator(".name-button").click();
+      const panel = page.locator(".port-name");
+      await expect(panel.locator("li")).toHaveCount(3);
+      await expect(panel.locator("input")).toHaveValue("主机-ESP32-S3-DevKitC-左边那块");
+      await fits(page, "port-name panel");
+      // Its text wraps inside it; nothing is cut off at its right edge.
+      expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      const box = (await panel.boundingBox())!;
+      for (const button of await panel.getByRole("button").all()) {
+        const b = (await button.boundingBox())!;
+        expect(b.x + b.width, "a button inside the panel").toBeLessThanOrEqual(box.x + box.width + 0.5);
+      }
+      await context.close();
+    });
+  }
+}

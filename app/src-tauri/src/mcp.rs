@@ -77,6 +77,7 @@ pub struct McpController {
     settings_path: Option<PathBuf>,
     /// The protocols folder agents decode and build frames with.
     protocols_dir: Option<PathBuf>,
+    names: Arc<serialbot_core::names::NameBook>,
     inner: Mutex<Inner>,
     /// Told the new status whenever the server starts, stops or changes.
     on_change: Option<StatusListener>,
@@ -114,6 +115,7 @@ impl McpController {
             approvals,
             settings_path,
             protocols_dir: None,
+            names: Arc::new(serialbot_core::names::NameBook::default()),
             inner: Mutex::new(Inner {
                 settings,
                 running: None,
@@ -137,6 +139,13 @@ impl McpController {
     #[must_use]
     pub fn with_protocols_dir(mut self, dir: PathBuf) -> Self {
         self.protocols_dir = Some(dir);
+        self
+    }
+
+    /// Lets agents see, use and change the port names in `names`.
+    #[must_use]
+    pub fn with_names(mut self, names: Arc<serialbot_core::names::NameBook>) -> Self {
+        self.names = names;
         self
     }
 
@@ -252,7 +261,8 @@ impl McpController {
     async fn start(&self, inner: &mut Inner) {
         let guard: Arc<dyn serialbot_mcp::guard::Guard> = Arc::clone(&self.approvals) as _;
         let mut tools = SerialTools::new(Arc::clone(&self.manager), Arc::clone(&self.list_ports))
-            .with_guard(guard);
+            .with_guard(guard)
+            .with_names(Arc::clone(&self.names));
         if let Some(dir) = &self.protocols_dir {
             tools = tools.with_protocols_dir(dir.clone());
         }

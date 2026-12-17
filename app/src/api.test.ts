@@ -18,6 +18,7 @@ const {
   formatBytes,
   pinnedSession,
   portLabel,
+  portTitle,
   saveFileName,
   sessionWindowLabel,
   tauriBackend,
@@ -76,6 +77,10 @@ describe("tauriBackend", () => {
     await tauriBackend.sendBreak(1, 250);
     await tauriBackend.pendingApprovals();
     await tauriBackend.answerApproval(3, "session");
+    await tauriBackend.portNames();
+    await tauriBackend.setPortName("COM5", "主机");
+    await tauriBackend.setPortName("COM5", null);
+    await tauriBackend.removePortName("主机");
     expect(invoke.mock.calls).toEqual([
       ["list_ports"],
       ["open_session", { request }],
@@ -107,6 +112,10 @@ describe("tauriBackend", () => {
       ["send_break", { id: 1, ms: 250 }],
       ["pending_approvals"],
       ["answer_approval", { id: 3, decision: "session" }],
+      ["port_names"],
+      ["set_port_name", { port: "COM5", name: "主机" }],
+      ["set_port_name", { port: "COM5", name: null }],
+      ["remove_port_name", { name: "主机" }],
     ]);
   });
 
@@ -179,6 +188,10 @@ describe("helpers", () => {
     expect(
       portLabel({ ...port, kind: "unknown", vid: null, pid: null, product: null, manufacturer: null }),
     ).toBe("COM3");
+    // A name the user gave the device comes first; the title has the system name first.
+    expect(portLabel({ ...port, name: "主机" })).toBe("主机 · COM3 — CP2102 (10c4:ea60)");
+    expect(portTitle({ path: "COM3", name: "主机" })).toBe("COM3 (主机)");
+    expect(portTitle({ path: "COM3" })).toBe("COM3");
   });
 
   it("turns rejections into text", () => {

@@ -83,6 +83,11 @@ pub struct SessionSummary {
     pub read_priority: crate::priority::ReadPriority,
 }
 
+/// Finds where a lost session's device is now: given the port it was on
+/// and the session's alias, the port to reopen, or `None` to try the same
+/// port again (see [`SessionManager::set_port_finder`]).
+pub type PortFinder = dyn Fn(&str, Option<&str>) -> Option<String> + Send + Sync;
+
 /// Owns all sessions of the process.
 pub struct SessionManager {
     sessions: Mutex<Registry>,
@@ -90,6 +95,7 @@ pub struct SessionManager {
     opener: Box<Opener>,
     clock: Arc<dyn Clock>,
     options: SessionOptions,
+    finder: Mutex<Option<Arc<PortFinder>>>,
 }
 
 impl std::fmt::Debug for SessionManager {
@@ -128,7 +134,19 @@ impl SessionManager {
             opener,
             clock,
             options,
+            finder: Mutex::new(None),
         }
+    }
+
+    /// Lets [`SessionManager::reconnect`] follow a device that came back
+    /// under another port name (a board that rebooted and was numbered
+    /// anew): `finder` names the port to reopen. The session continues on
+    /// that port, and later reconnects start from it.
+    pub fn set_port_finder(&self, finder: Arc<PortFinder>) {
+        *self
+            .finder
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(finder);
     }
 
     /// Creates a manager for real serial ports and network endpoints (see
@@ -210,6 +228,19 @@ impl SessionManager {
     /// open session now holds the port ([`ManagerError::PortInUse`]), or if
     /// the session was closed.
     pub fn reconnect(&self, id: SessionId) -> Result<(), ManagerError> {
+        let finder = self
+            .finder
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let moved = finder.and_then(|find| {
+            let (path, alias) = {
+                let reg = self.lock();
+                let session = reg.sessions.get(&id)?;
+                (reg.configs.get(&id)?.path.clone(), session.alias())
+            };
+            find(&path, alias.as_deref()).filter(|new| port_key(new) != port_key(&path))
+        });
         let (session, config, key) = {
             let mut reg = self.lock();
             let session = reg
@@ -224,11 +255,14 @@ impl SessionManager {
                 }
                 SessionState::Disconnected | SessionState::Failed(_) => {}
             }
-            let config = reg
+            let mut config = reg
                 .configs
                 .get(&id)
                 .cloned()
                 .ok_or(ManagerError::UnknownSession(id))?;
+            if let Some(path) = &moved {
+                config.path.clone_from(path);
+            }
             let key = port_key(&config.path);
             if let Some(holder) = reg.sessions.values().find(|s| {
                 s.id() != id && s.state() == SessionState::Open && port_key(&s.info().name) == key
@@ -251,6 +285,9 @@ impl SessionManager {
         reg.opening.remove(&key);
         if result.is_ok() {
             reg.released.remove(&id);
+            if moved.is_some() {
+                reg.configs.insert(id, config);
+            }
         }
         result
     }
@@ -386,7 +423,7 @@ impl SessionManager {
             .map(|s| SessionSummary {
                 id: s.id(),
                 alias: s.alias(),
-                info: s.info().clone(),
+                info: s.info(),
                 state: s.state(),
                 auto_reconnect: reg.auto.contains(&s.id()),
                 ai_access: !reg.ai_blocked.contains(&s.id()),
@@ -835,6 +872,44 @@ mod tests {
             m.reconnect(SessionId(99)),
             Err(ManagerError::UnknownSession(_))
         ));
+    }
+
+    #[test]
+    fn reconnect_follows_a_device_that_came_back_under_another_name() {
+        let (m, _present, devices) = pluggable();
+        let s = m.open(&cfg("/dev/ttyACM0"), Some("board".into())).unwrap();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&asked);
+        m.set_port_finder(Arc::new(move |path: &str, alias: Option<&str>| {
+            log.lock().unwrap().push(format!("{path} {alias:?}"));
+            (alias == Some("board")).then(|| "/dev/ttyACM1".to_owned())
+        }));
+        unplug(&s, &devices, 0);
+        m.reconnect(s.id()).unwrap();
+        assert_eq!(s.state(), SessionState::Open);
+        assert_eq!(s.info().name, "/dev/ttyACM1");
+        assert_eq!(m.list()[0].info.name, "/dev/ttyACM1");
+        assert_eq!(
+            asked.lock().unwrap().as_slice(),
+            ["/dev/ttyACM0 Some(\"board\")"]
+        );
+        // Later reconnects start from the new port; the same name is no move.
+        unplug(&s, &devices, 1);
+        m.reconnect(s.id()).unwrap();
+        assert_eq!(asked.lock().unwrap()[1], "/dev/ttyACM1 Some(\"board\")");
+        assert_eq!(s.info().name, "/dev/ttyACM1");
+        // A port another open session holds is not taken over.
+        let other = m.open(&cfg("/dev/ttyACM2"), None).unwrap();
+        m.set_port_finder(Arc::new(|_: &str, _: Option<&str>| {
+            Some("/dev/ttyACM2".to_owned())
+        }));
+        unplug(&s, &devices, 2);
+        assert!(matches!(
+            m.reconnect(s.id()),
+            Err(ManagerError::PortInUse { .. })
+        ));
+        assert_eq!(s.info().name, "/dev/ttyACM1");
+        drop(other);
     }
 
     #[test]

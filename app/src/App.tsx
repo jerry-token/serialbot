@@ -7,6 +7,7 @@ import type {
   ApprovalRequest,
   McpStatus,
   PortInfo,
+  PortName,
   LocalAddress,
   SessionInfo,
   CaptureStatus,
@@ -183,6 +184,7 @@ export function App({
     Record<number, { at: Date; script: string; port: string }>
   >({});
   const [ports, setPorts] = useState<PortInfo[]>([]);
+  const [portNames, setPortNames] = useState<PortName[]>([]);
   const [localAddresses, setLocalAddresses] = useState<LocalAddress[]>([]);
   const [recentHosts, setRecentHosts] = useState<string[]>(() => loadRecentHosts(storage));
   const [settings, setSettings] = useState<PortSettings>({
@@ -466,6 +468,35 @@ export function App({
       setError(errorMessage(e));
     }
   }, [backend, applyPorts]);
+
+  // The saved names follow the port list (a device plugged in or named).
+  const refreshNames = useCallback(async () => {
+    try {
+      setPortNames(await backend.portNames());
+    } catch {
+      // The list of other names is a convenience; the ports still work.
+    }
+  }, [backend]);
+  useEffect(() => {
+    if (pinned === null) void refreshNames();
+  }, [ports, pinned, refreshNames]);
+
+  const namePort = useCallback(
+    async (port: string, name: string | null) => {
+      await backend.setPortName(port, name);
+      await refreshPorts();
+      await refreshNames();
+    },
+    [backend, refreshPorts, refreshNames],
+  );
+  const removePortName = useCallback(
+    async (name: string) => {
+      await backend.removePortName(name);
+      await refreshPorts();
+      await refreshNames();
+    },
+    [backend, refreshPorts, refreshNames],
+  );
 
   // Subscribe to backend changes, then load the current state.
   useEffect(() => {
@@ -1150,6 +1181,10 @@ export function App({
                 recentHosts={recentHosts}
                 onRefreshAddresses={refreshAddresses}
                 onCopy={copy}
+                portNames={portNames}
+                onNamePort={namePort}
+                onRemoveName={removePortName}
+                onLoadNames={() => void refreshNames()}
               />
             )}
             <SessionTabs
