@@ -962,24 +962,28 @@ describe("App", () => {
   it("says when a port is read at a raised priority", async () => {
     const { backend, user } = setup();
     await openPort(user);
-    expect(screen.queryByText(/priority/)).toBeNull();
+    expect(screen.queryByText(/⚡/)).toBeNull();
+    expect(status()).toHaveAttribute("role", "status");
+    expect(status().querySelector(".state")).toHaveAttribute("title", "COM3 · Open");
     const info = backend.sessions.get(1)!.info;
-    for (const [priority, label] of [
-      ["realtime", "Real-time priority"],
-      ["high", "High priority"],
+    for (const [priority, label, name] of [
+      ["realtime", "⚡ RT", "Real-time priority"],
+      ["high", "⚡ High", "High priority"],
     ] as const) {
       act(() => {
         info.readPriority = priority;
         backend.notify([1]);
       });
+      // A short badge; its title names the priority and says what it is for.
       const badge = await screen.findByText(label);
+      expect(badge).toHaveAttribute("title", expect.stringContaining(`${name}: `));
       expect(badge).toHaveAttribute("title", expect.stringContaining("high baud rates"));
     }
     act(() => {
       info.readPriority = "normal";
       backend.notify([1]);
     });
-    await waitFor(() => expect(screen.queryByText(/priority/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/⚡/)).toBeNull());
   });
 
   it("shows received data pushed by events, with timestamps and views", async () => {

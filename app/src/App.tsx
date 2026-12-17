@@ -1557,14 +1557,20 @@ export function App({
           </div>
         )}
         <div className="statusbar" role="status">
-          <span className={`state ${active?.state ?? "closed"}`}>
+          <span
+            className={`state ${active?.state ?? "closed"}`}
+            title={active ? `${active.port} · ${statusText}` : undefined}
+          >
             {active ? `${active.port} · ` : ""}
             {statusText}
           </span>
           {active?.state === "open" &&
             (active.readPriority === "high" || active.readPriority === "realtime") && (
-              <span className="muted read-priority" title={t.readPriorityHint}>
-                {t.readPriority[active.readPriority]}
+              <span
+                className="muted read-priority"
+                title={`${t.readPriority[active.readPriority]}: ${t.readPriorityHint}`}
+              >
+                {t.readPriorityShort[active.readPriority]}
               </span>
             )}
           {active && (active.state === "disconnected" || active.state === "failed") && (

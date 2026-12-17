@@ -723,7 +723,7 @@ label.check {
 .statusbar {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   padding: 3px 10px;
   font-size: 12px;
   color: var(--muted);
@@ -738,6 +738,27 @@ label.check {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The port and state give way (the title has them whole); the rest keeps
+   its size unless the window is too narrow for everything. */
+.statusbar > * {
+  flex-shrink: 0;
+}
+
+.statusbar > .state {
+  flex-shrink: 1;
+  min-width: 4em;
+}
+
+@media (max-width: 860px) {
+  .statusbar > * {
+    flex-shrink: 1;
+  }
+
+  .statusbar > .state {
+    flex-shrink: 100;
+  }
 }
 
 .statusbar > :last-child {

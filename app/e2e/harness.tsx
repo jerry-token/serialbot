@@ -4,6 +4,7 @@
 // one USB port that opens, an MCP server that is off, everything else idle.
 import { createRoot } from "react-dom/client";
 import { App } from "../src/App";
+import { pinnedSession } from "../src/api";
 import { FramesWindow } from "../src/FramesWindow";
 import type {
   Backend,
@@ -20,14 +21,21 @@ import "../src/styles.css";
 // The frames window starts with a session to decode.
 let open = window.location.hash === "#frames";
 
+// `?busy`: a session window (`#session=1`) on a long port name, read at
+// real-time priority, after a few hundred kilobytes each way.
+const busy = new URLSearchParams(location.search).has("busy");
+if (busy) open = true;
+let logRead = false;
+
 const session = (): SessionInfo => ({
   id: 1,
-  alias: null,
-  port: "COM3",
+  alias: busy ? "esp32-s3-devkitc" : null,
+  port: busy ? "/dev/tty.usbserial-A50285BI" : "COM3",
   state: open ? "open" : "closed",
   error: null,
   autoReconnect: true,
   aiAccess: true,
+  ...(busy ? { readPriority: "realtime" as const } : {}),
 });
 
 const port: PortInfo = {
@@ -116,13 +124,24 @@ const fake: Record<string, unknown> = {
     open = true;
     return session();
   },
-  readLog: async () => ({
-    entries: [],
-    next: 0,
-    missed: 0,
-    state: "open",
-    error: null,
-  }),
+  readLog: async () => {
+    const big = (kind: "rx" | "tx", seq: number, n: number) => ({
+      seq,
+      timestampUs: 1_764_000_000_000_000 + seq,
+      kind,
+      data: Array.from({ length: n }, () => 0x41),
+      label: null,
+    });
+    const entries = busy && !logRead ? [big("rx", 0, 987_654), big("tx", 1, 123_456)] : [];
+    logRead = true;
+    return {
+      entries,
+      next: entries.length,
+      missed: 0,
+      state: "open",
+      error: null,
+    };
+  },
   mcpStatus: async () => mcp,
   // A release with a newer one out (unless `?latest`): Settings shows its dot.
   appInfo: async () => ({
@@ -240,7 +259,12 @@ if (root) {
     window.location.hash === "#frames" ? (
       <FramesWindow backend={backend} lang={detectLang(navigator.languages)} />
     ) : (
-      <App backend={backend} lang={detectLang(navigator.languages)} updateDelayMs={0} />
+      <App
+        backend={backend}
+        lang={detectLang(navigator.languages)}
+        updateDelayMs={0}
+        pinned={pinnedSession(window.location.hash)}
+      />
     ),
   );
 }
