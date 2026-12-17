@@ -48,7 +48,7 @@ You stay in charge. Every change to a port needs your approval, and every line t
 - 🔗 **One engine, three ways in.** The app, the command-line `serialbot-cli` and the MCP server share one core, so a test script, command group or protocol file made in one works in the other two.
 - 🧰 **A complete serial tool, even without AI**: live plots, test sequences and XMODEM / YMODEM transfers; decoding for Modbus, SLCAN and your own protocols; a terminal mode for logging in to Linux shells; and a command-line version, `serialbot-cli`, whose keys work like minicom's.
 - 🪶 **Small and native**: built with Rust and the system's own web view, with a 4.5 MB Windows installer and no runtime to install. It runs on Windows, macOS, Linux and the Raspberry Pi.
-- 🔒 **Local and off by default**: no account; the MCP server stays off until you turn it on, listens on this computer only and needs a token.
+- 🔒 **Local and off by default**: no account; the MCP server stays off until you turn it on, listens on this computer only and needs a token. The app only asks GitHub once a day whether a newer version is out, and a dot on Settings tells you; you download it yourself.
 
 ## ✨ Features
 

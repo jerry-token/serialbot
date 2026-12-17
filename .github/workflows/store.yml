@@ -62,7 +62,11 @@ jobs:
       # package is made from the program itself.
       - name: Build the app
         working-directory: app
-        run: npm run tauri build -- --no-bundle
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version || '0.0.0-alpha.1' }}
+        # The app reports the tag as its version (serialbot_core::version).
+        run: SERIALBOT_VERSION="${VERSION#v}" npm run tauri build -- --no-bundle
 
       - name: Package
         env:

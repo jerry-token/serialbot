@@ -19,6 +19,15 @@ import type {
 } from "./api";
 import { errorMessage, formatBytes, saveFileName } from "./api";
 import { loadRecentHosts, saveRecentHosts, withRecentHost } from "./hosts";
+import {
+  available,
+  checkDue,
+  loadUpdateState,
+  newerRelease,
+  saveUpdateState,
+  type AppInfo,
+  type UpdateState,
+} from "./update";
 import { encodeInput, withEndings } from "./bytes";
 import { withChecksum } from "./checksum";
 import { useCommandRunner } from "./useCommandRunner";
@@ -116,6 +125,10 @@ interface Props {
   pinned?: number | null;
   /** Called in a session's own window once its session is gone (closes the window). */
   onPinnedClosed?: () => void;
+  /** How long after start the daily update check waits (replaceable in tests). */
+  updateDelayMs?: number;
+  /** The clock for update checks, in ms (replaceable in tests). */
+  now?: () => number;
 }
 
 /** What the window keeps per session: its rendered log and read position. */
@@ -148,6 +161,8 @@ export function App({
   createChart = loadUplotChart,
   pinned = null,
   onPinnedClosed,
+  updateDelayMs = 5000,
+  now = Date.now,
 }: Props) {
   // App preferences, read first: the language decides every string.
   const [prefs, setPrefs] = useState(() => loadPrefs(storage));
@@ -232,11 +247,54 @@ export function App({
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [page, setPage] = useState<Page>("terminal");
   // The version is shown on the help page; it is only asked for there.
-  const [appVersion, setAppVersion] = useState<string | null>(null);
+  // This copy, and newer releases on GitHub (the main window checks).
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   useEffect(() => {
-    if (page !== "help" || appVersion !== null) return;
-    backend.appVersion().then(setAppVersion, () => undefined);
-  }, [backend, page, appVersion]);
+    backend.appInfo().then(setAppInfo, () => undefined);
+  }, [backend]);
+  const [update, setUpdate] = useState<UpdateState>(() => loadUpdateState(storage));
+  const [checking, setChecking] = useState(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  // "You have the latest version" answers a check the user asked for.
+  const [upToDate, setUpToDate] = useState(false);
+  const changeUpdate = useCallback(
+    (change: (s: UpdateState) => UpdateState) =>
+      setUpdate((s) => {
+        const next = change(s);
+        saveUpdateState(storage, next);
+        return next;
+      }),
+    [storage],
+  );
+  /** Asks GitHub; a check the user asked for also reports its result. */
+  const checkForUpdate = useCallback(
+    async (asked: boolean) => {
+      if (!appInfo) return;
+      setChecking(true);
+      setUpdateError(null);
+      setUpToDate(false);
+      try {
+        const latest = newerRelease(await backend.fetchReleases(), appInfo);
+        const at = now();
+        changeUpdate((s) => ({ ...s, checkedAt: at, latest }));
+        setUpToDate(asked && latest === null);
+      } catch (e) {
+        // An automatic check fails quietly (offline, GitHub out of reach).
+        if (asked) setUpdateError(errorMessage(e));
+      } finally {
+        setChecking(false);
+      }
+    },
+    [appInfo, backend, changeUpdate, now],
+  );
+  const autoCheck = pinned === null && checkDue(update, appInfo, now());
+  useEffect(() => {
+    if (!autoCheck) return;
+    const timer = setTimeout(() => void checkForUpdate(false), updateDelayMs);
+    return () => clearTimeout(timer);
+  }, [autoCheck, checkForUpdate, updateDelayMs]);
+  const newVersion = available(update, appInfo);
+
   const openLink = (url: string) => {
     backend.openLink(url).catch((e: unknown) => setError(errorMessage(e)));
   };
@@ -1065,7 +1123,14 @@ export function App({
   return (
     <div className={`shell${pinned !== null ? " pinned" : ""}`}>
       {pinned === null && (
-        <Sidebar t={t} page={page} onSelect={setPage} mcpRunning={mcpPort !== null} />
+        <Sidebar
+          t={t}
+          page={page}
+          onSelect={setPage}
+          mcpRunning={mcpPort !== null}
+          updateAvailable={newVersion !== null}
+          updateTitle={`${t.navSettings} · ${t.updateDot}`}
+        />
       )}
       <main className="main">
         {page === "terminal" ? (
@@ -1456,7 +1521,7 @@ export function App({
           </>
         ) : page === "help" ? (
           <div className="page">
-            <HelpPanel t={t} version={appVersion} onOpenLink={openLink} />
+            <HelpPanel t={t} version={appInfo?.version ?? null} onOpenLink={openLink} />
           </div>
         ) : page === "settings" ? (
           <div className="page">
@@ -1465,6 +1530,15 @@ export function App({
               prefs={prefs}
               onChange={setPrefs}
               loadFonts={loadFonts}
+              updates={{
+                info: appInfo,
+                release: newVersion,
+                checking,
+                error: updateError,
+                upToDate,
+                onCheck: () => void checkForUpdate(true),
+                onOpen: openLink,
+              }}
             />
           </div>
         ) : (

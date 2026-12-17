@@ -94,7 +94,7 @@ pub async fn connect(
         );
         let client = ClientConfig::new(
             rmcp::model::ClientCapabilities::default(),
-            Implementation::new("serialbot-bridge", env!("CARGO_PKG_VERSION")),
+            Implementation::new("serialbot-bridge", serialbot_core::version::version()),
         );
         if let Ok(Ok(service)) =
             tokio::time::timeout(CONNECT_TIMEOUT, client.serve(transport)).await
@@ -115,7 +115,9 @@ impl Bridge {
         let server_info = peer
             .as_ref()
             .and_then(|p| p.server_info.clone())
-            .unwrap_or_else(|| Implementation::new("serialbot", env!("CARGO_PKG_VERSION")));
+            .unwrap_or_else(|| {
+                Implementation::new("serialbot", serialbot_core::version::version())
+            });
         let mut info = ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(server_info);
         if let Some(instructions) = peer.as_ref().and_then(|p| p.instructions.clone()) {
