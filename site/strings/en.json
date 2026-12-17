@@ -42,7 +42,7 @@
   "The project's error codes and test steps",
   "Which steps to run, in which order"
  ],
- "demo_alt": "An AI agent asks to open the port and send commands; after approval the commands appear in the log tagged AI",
+ "demo_alt": "An AI agent opens a port and sends three commands; the board boots, and the commands appear in the log tagged AI",
  "demo_caption": "An agent opens a dev board's port and sends commands. Each step is approved, then shown in the log.",
  "features_title": "Also a good serial terminal",
  "features": {

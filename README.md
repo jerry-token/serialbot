@@ -14,7 +14,7 @@
 
 English · [简体中文](README.zh-CN.md) · 🌐 [serialbot.aiany.cc](https://serialbot.aiany.cc)
 
-<img src="docs/images/demo.gif" width="800" alt="An AI agent asks to open a port and send commands; the user approves and the commands appear in the log tagged AI">
+<img src="docs/images/demo.gif" width="800" alt="An AI agent opens a port and sends three commands; the board boots, and the commands appear in the log tagged AI">
 
 <sub>☝️ An AI agent opens a dev board's port over MCP and sends commands. You approve, and every step shows up in the window, tagged AI.</sub>
 
@@ -101,7 +101,7 @@ You stay in charge. Every change to a port needs your approval, and every line t
 |:---:|:---:|
 | <img src="docs/images/frames-dark.png" alt="Frames window: Modbus RTU requests and replies one per row, a reply with a bad CRC marked, the fields of the selected reply and its two registers plotted as curves"> | <img src="docs/images/protocol-editor-dark.png" alt="Protocol editor: a TOML description on the left, and on the right two pasted frames decoded live, one with a right and one with a wrong checksum"> |
 | **🧪 Test sequence** | **📈 Plot** |
-| <img src="docs/images/sequence-dark.png" alt="Test sequence panel: a send / expect script running 200 times, run 59 of 200, 58 passed, none failed, with run times"> | <img src="docs/images/plot-dark.png" alt="Temperature and humidity from the log drawn as live curves, each on its own scale, with the values under the cursor"> |
+| <img src="docs/images/sequence-dark.png" alt="Test sequence panel: a send / expect script running 200 times, run 23 of 200, 22 passed, none failed, with run times"> | <img src="docs/images/plot-dark.png" alt="Temperature and humidity from the log drawn as live curves, each on its own scale, with the values under the cursor"> |
 
 **🛠️ Build frames**: fill in the fields of your protocol or a template, and SerialBot works out the length and CRC; the device's replies show up below as they arrive.
 
@@ -113,12 +113,12 @@ You stay in charge. Every change to a port needs your approval, and every line t
 
 | 🖥️ Terminal mode | 📋 Command list in its own window |
 |:---:|:---:|
-| <img src="docs/images/tty-dark.png" alt="Terminal mode: vim editing a Zephyr main.c on a board's shell"> | <img src="docs/images/command-window.png" alt="The main window next to the command window, which sends the Demo board commands to esp32"> |
+| <img src="docs/images/tty-dark.png" alt="Terminal mode: vim editing a Zephyr main.c on a board's shell, with the send box folded away"> | <img src="docs/images/command-window.png" alt="The main window next to the command window, which sends the Demo board commands to esp32"> |
 
 <details>
 <summary>✅ Approving what an AI agent wants to do</summary>
 
-<img src="docs/images/approval.png" width="800" alt="Dialog in the light theme: an AI agent wants to send version to /tmp/ttyESP and wait for the firmware version; Allow, Allow for this session, Deny">
+<img src="docs/images/approval.png" width="800" alt="Dialog: an AI agent wants to send version to /tmp/ttyESP and wait for the firmware version; Allow, Allow for this session, Deny">
 
 </details>
 
@@ -139,7 +139,7 @@ You stay in charge. Every change to a port needs your approval, and every line t
 <details>
 <summary>⚙️ Settings</summary>
 
-<img src="docs/images/settings-dark.png" width="800" alt="Settings page: theme, language, log font size, lines kept, keep on top">
+<img src="docs/images/settings-dark.png" width="800" alt="Settings page, About tab: the version, the up-to-date note, Check for updates, Recent changes and Website, and a note asking for a star on GitHub">
 
 </details>
 
