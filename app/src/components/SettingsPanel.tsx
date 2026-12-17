@@ -2,9 +2,8 @@
 // Copyright (C) 2026 Jerry. SerialBot: https://github.com/jerry-token/serialbot
 import { useEffect, useState } from "react";
 import type { FontList } from "../api";
-import logoUrl from "../../src-tauri/icons/icon.svg";
 import type { AppInfo, Release } from "../update";
-import { GitHubIcon, GlobeIcon, NotesIcon } from "./icons";
+import { AppLogo, GitHubIcon, GlobeIcon, NotesIcon } from "./icons";
 import type { Strings } from "../i18n";
 import {
   FONT_SIZE_RANGE,
@@ -57,7 +56,7 @@ function About({ t, u }: { t: Strings; u: UpdatesProps }) {
   return (
     <div className="about">
       <div className="about-head">
-        <img className="about-logo" src={logoUrl} alt="" width={56} height={56} />
+        <AppLogo size={56} />
         <div>
           <div className="about-name">SerialBot</div>
           <div className="muted about-version">{info ? t.aboutVersion(info.version) : "…"}</div>

@@ -144,3 +144,31 @@ export const GlobeIcon = (p: IconProps) => (
     <path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" />
   </Svg>
 );
+
+/**
+ * SerialBot's app icon, drawn inline (the same shapes as
+ * `src-tauri/icons/icon.svg`): an image URL for it did not load in
+ * WebKitGTK.
+ */
+export const AppLogo = ({ size = 56 }: IconProps) => (
+  <svg
+    className="about-logo"
+    width={size}
+    height={size}
+    viewBox="0 0 1024 1024"
+    role="img"
+    aria-label="SerialBot"
+  >
+    <rect x="24" y="24" width="976" height="976" rx="220" fill="#1A2647" />
+    <path
+      d="M118 268 H262 V590 H392 V268 H632 V590 H762 V268 H906"
+      fill="none"
+      stroke="#45E0D0"
+      strokeWidth="96"
+      strokeLinejoin="round"
+      strokeLinecap="round"
+    />
+    <circle cx="392" cy="806" r="74" fill="#FFB547" />
+    <circle cx="632" cy="806" r="74" fill="#45E0D0" />
+  </svg>
+);
