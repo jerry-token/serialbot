@@ -105,3 +105,63 @@ describe("LogView virtualization", () => {
     expect(await screen.findByText("line 8000")).toBeInTheDocument();
   });
 });
+
+describe("copying from the log", () => {
+  const few: Line[] = ["boot ok", "temp=24.31", "uart:~$ version", "fw 1.4.2"].map((text, i) => ({
+    id: i,
+    no: i + 1,
+    kind: "rx",
+    timestampUs: 0,
+    text,
+  }));
+
+  function select(from: [number, number], to: [number, number]) {
+    const rows = screen.getByRole("log").querySelectorAll(".line");
+    const textOf = (row: Element) => {
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      let last: Node | null = null;
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) last = n;
+      return last as Text;
+    };
+    const range = document.createRange();
+    range.setStart(textOf(rows[from[0]]!), from[1]);
+    range.setEnd(textOf(rows[to[0]]!), to[1]);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+    return range;
+  }
+
+  function copy() {
+    const data = new Map<string, string>();
+    const event = new Event("copy", { bubbles: true, cancelable: true }) as Event & {
+      clipboardData: Pick<DataTransfer, "setData">;
+    };
+    event.clipboardData = { setData: (type: string, value: string) => void data.set(type, value) };
+    screen.getByRole("log").dispatchEvent(event);
+    return { text: data.get("text/plain"), prevented: event.defaultPrevented };
+  }
+
+  it("puts each selected row on its own line, without numbers or stars", () => {
+    render(
+      <LogView
+        lines={few}
+        showTimestamps={false}
+        showLineNumbers
+        bookmarks={new Set([1])}
+        onToggleBookmark={() => {}}
+        autoScroll={false}
+        version={0}
+      />,
+    );
+    select([1, 5], [3, 2]);
+    expect(copy()).toEqual({ text: "24.31\nuart:~$ version\nfw", prevented: true });
+  });
+
+  it("leaves a selection inside one row to the browser", () => {
+    render(<LogView lines={few} showTimestamps={false} autoScroll={false} version={0} />);
+    select([2, 0], [2, 4]);
+    expect(copy()).toEqual({ text: undefined, prevented: false });
+    getSelection()!.removeAllRanges();
+    expect(copy()).toEqual({ text: undefined, prevented: false });
+  });
+});

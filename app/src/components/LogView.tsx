@@ -91,6 +91,31 @@ const ROW_HEIGHT = 18;
  * of thousands of lines stay smooth. Rows wrap, so their heights are
  * measured as they render.
  */
+/**
+ * The text of the part of `range` inside the log rows under `root`, one row
+ * per line; `null` when the range does not span two rows (the browser's own
+ * copy is right then). The rows are positioned absolutely, so the browser
+ * would run them together on one line (#196). The bookmark button and the
+ * line number are left out, as the browser leaves them out of a selection.
+ */
+export function copiedLines(root: Element, range: Range): string | null {
+  const rows = [...root.querySelectorAll(".log-rows > .line")]
+    .filter((row) => range.intersectsNode(row))
+    .sort((a, b) => Number(a.getAttribute("data-index")) - Number(b.getAttribute("data-index")));
+  if (rows.length < 2) return null;
+  return rows
+    .map((row) => {
+      const part = document.createRange();
+      part.selectNodeContents(row);
+      if (row.contains(range.startContainer)) part.setStart(range.startContainer, range.startOffset);
+      if (row.contains(range.endContainer)) part.setEnd(range.endContainer, range.endOffset);
+      const copy = part.cloneContents();
+      for (const skip of copy.querySelectorAll(".bm, .ln")) skip.remove();
+      return copy.textContent ?? "";
+    })
+    .join("\n");
+}
+
 export function LogView({
   lines,
   showTimestamps,
@@ -149,6 +174,14 @@ export function LogView({
       ref={ref}
       role="log"
       aria-live="off"
+      onCopy={(e) => {
+        const selection = window.getSelection();
+        if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return;
+        const text = copiedLines(e.currentTarget, selection.getRangeAt(0));
+        if (text === null) return;
+        e.clipboardData.setData("text/plain", text);
+        e.preventDefault();
+      }}
       style={{ "--gutter": gutter } as CSSProperties}
     >
       <div className="log-rows" style={{ height: virtualizer.getTotalSize() }}>

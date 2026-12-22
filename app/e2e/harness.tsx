@@ -25,7 +25,9 @@ let open = window.location.hash === "#frames";
 // `?busy`: a session window (`#session=1`) on a long port name, read at
 // real-time priority, after a few hundred kilobytes each way.
 const busy = new URLSearchParams(location.search).has("busy");
-if (busy) open = true;
+// `?lines`: an open session whose log has a few text lines.
+const textLines = new URLSearchParams(location.search).has("lines");
+if (busy || textLines) open = true;
 let logRead = false;
 
 const session = (): SessionInfo => ({
@@ -159,7 +161,22 @@ const fake: Record<string, unknown> = {
       data: Array.from({ length: n }, () => 0x41),
       label: null,
     });
-    const entries = busy && !logRead ? [big("rx", 0, 987_654), big("tx", 1, 123_456)] : [];
+    const text = (seq: number, line: string) => ({
+      seq,
+      timestampUs: 1_764_000_000_000_000 + seq * 1000,
+      kind: "rx" as const,
+      data: [...new TextEncoder().encode(`${line}\r\n`)],
+      label: null,
+    });
+    const entries = logRead
+      ? []
+      : busy
+        ? [big("rx", 0, 987_654), big("tx", 1, 123_456)]
+        : textLines
+          ? ["boot ok", "temp=24.31 hum=51.8", "uart:~$ version", "fw 1.4.2"].map((l, i) =>
+              text(i, l),
+            )
+          : [];
     logRead = true;
     return {
       entries,
