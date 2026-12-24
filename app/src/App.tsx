@@ -711,6 +711,9 @@ export function App({
         return;
       }
       const status = await backend.startBaudSearch(id);
+      // An AI agent may have opened the port at another rate than the box
+      // says; the panel speaks of the port's own rate, so show that.
+      setSettings((s) => ({ ...s, baudRate: String(status.current) }));
       setBaudSearches((all) => ({ ...all, [id]: status }));
     } catch (e) {
       setBaudError(errorMessage(e));

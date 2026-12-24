@@ -2738,6 +2738,18 @@ describe("App", () => {
     expect(backend.bauds).toEqual([]);
   });
 
+  it("shows the port's own rate when an agent opened it at another", async () => {
+    const { backend, user } = setup();
+    await openPort(user);
+    const start = backend.startBaudSearch.bind(backend);
+    backend.startBaudSearch = async (id) => ({ ...(await start(id)), current: 57600 });
+    await user.click(baudButton());
+    expect(screen.getByLabelText("Baud")).toHaveValue("115200");
+    await user.click(baudPanel().getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(screen.getByLabelText("Baud")).toHaveValue("57600"));
+    expect(backend.bauds).toEqual([]);
+  });
+
   it("does not search a port that cannot be opened", async () => {
     const backend = new FakeBackend();
     backend.failOpen = "busy";
