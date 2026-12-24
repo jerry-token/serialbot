@@ -3,10 +3,10 @@
 
 ### New in this release / 本版新增
 
-- **Port names / 串口名字** ([#188](https://github.com/jerry-token/serialbot/issues/188)): give a port a name such as `host` with 🏷 next to the port list. The name follows the device when its port number changes after a reboot, a replug, download mode or a different enumeration order: SerialBot knows the device by its USB serial number, or, without a unique one (most CH340 boards), by the USB socket it is plugged in, hubs included. Tabs show the name, a session that loses its device reopens it under its new port number, and AI agents and `serialbot-cli` open the port by name. SerialBot never guesses: when two devices match or another device sits in the socket, the name waits and says why.
-  用串口列表旁的 🏷 按钮给串口起名，比如「主机」。开发板重启、重新插拔、进出下载模式，或者电脑换了枚举顺序，串口号变了，名字仍然跟着设备：SerialBot 按 USB 序列号认出设备；没有唯一序列号的（多数 CH340 板子）则按所插的 USB 口来认，HUB 也算在内。标签会显示这个名字；会话丢了设备，会按新的串口号重新打开；AI 和 `serialbot-cli` 都能用名字打开串口。SerialBot 不会乱猜：两个设备都符合，或者原来的 USB 口上换了别的设备时，名字会先空着，并说明原因。
-- **A readable status bar / 状态栏不再被截断**: in narrow windows only the port name gives way; the read priority shows as ⚡ RT.
-  窗口较窄时，状态栏只会缩短端口名，读取优先级显示为「⚡ 实时」。
+- **Baud rate detection / 波特率探测**: when the log shows garbled text, press the gauge button next to the baud box, then Start. SerialBot listens at the common rates, sends nothing to the device, and shows what it heard at each likely rate; the rate changes only when you pick one. When data looks garbled, a small dot points at the button; you can turn it off. `serialbot-cli baud COM5` does the same in the terminal, and AI agents can call `port.detect_baud` with your approval. SerialBot recognises text (UTF-8 or GBK) and Modbus RTU.
+  日志里是乱码时，点波特率旁边的仪表按钮，再点“开始探测”。SerialBot 会依次试听常用波特率，不向设备发送任何数据，然后列出每个可能的波特率下听到的内容；只有你选定之后才会改波特率。数据像乱码时，按钮上会出现一个小点提醒你，这个提醒可以关掉。在终端里可以用 `serialbot-cli baud COM5`，AI 经你确认后也可以调用 `port.detect_baud`。SerialBot 能认出文本（UTF-8 或 GBK）和 Modbus RTU。
+- **Copied lines keep their line breaks / 复制日志保留换行** ([#196](https://github.com/jerry-token/serialbot/issues/196)): several lines selected and copied from the log now paste as several lines.
+  在日志里选中多行复制，粘贴出来仍然是多行，不会再连成一行。
 
 ### Downloads / 下载
 
