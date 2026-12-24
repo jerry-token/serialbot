@@ -268,6 +268,33 @@ fn signal_reports_ports_without_modem_lines() {
 }
 
 #[test]
+fn baud_listens_on_a_real_port() {
+    let Some(pair) = virtual_pair("cli-baud") else {
+        return;
+    };
+    // A virtual port has no real rate: text arrives whatever is set, so
+    // the first rate tried is the answer.
+    let mut device = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&pair.b)
+        .unwrap();
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop = std::sync::Arc::clone(&done);
+    let chatter = std::thread::spawn(move || {
+        while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+            let _ = std::io::Write::write_all(&mut device, b"temp=24.31 hum=51.8 ok\r\n");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    let a = pair.a.to_str().unwrap();
+    let out = cli(&["baud", a, "-b", "57600"]);
+    done.store(true, std::sync::atomic::Ordering::SeqCst);
+    chatter.join().unwrap();
+    assert_eq!(out.stdout, b"57600\n", "{out:?}");
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
 fn run_a_script_over_a_real_port() {
     let Some(pair) = virtual_pair("cli-run") else {
         return;

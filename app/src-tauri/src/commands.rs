@@ -20,6 +20,7 @@ use serialbot_core::{
 };
 pub use serialbot_mcp::PortLister;
 
+use crate::baud::{BaudSearches, BaudStatus};
 use crate::export::{CaptureStatus, Captures, ExportFormat, ExportSummary};
 use crate::filesend::{FileSendStatus, FileSends};
 use crate::repeat::{RepeatStatus, Repeaters};
@@ -404,6 +405,7 @@ pub fn signals_dto(session: &Session) -> SignalsDto {
 pub struct AppState {
     manager: Arc<SessionManager>,
     list_ports: Arc<PortLister>,
+    baud: BaudSearches,
     repeaters: Repeaters,
     captures: Captures,
     file_sends: FileSends,
@@ -479,6 +481,7 @@ impl AppState {
         Self {
             manager,
             list_ports,
+            baud: BaudSearches::default(),
             repeaters: Repeaters::default(),
             captures: Captures::default(),
             file_sends: FileSends::default(),
@@ -684,9 +687,11 @@ impl AppState {
     }
 
     /// Closes a session's port but keeps the session and its log (its tab
-    /// stays). Timed and file sends and test sequences stop; a capture to file keeps its file
+    /// stays). Timed and file sends, test sequences and a baud rate search
+    /// stop; a capture to file keeps its file
     /// and continues after a reopen.
     pub fn release(&self, id: u32) -> Result<(), String> {
+        self.baud.stop(id);
         self.repeaters.stop(id);
         self.file_sends.stop(id);
         self.sequences.stop(id);
@@ -719,6 +724,7 @@ impl AppState {
 
     /// Closes a session and forgets it with its log (closing its tab).
     pub fn close(&self, id: u32) -> Result<(), String> {
+        self.baud.remove(id);
         self.repeaters.stop(id);
         self.file_sends.remove(id);
         self.captures.remove(id);
@@ -860,6 +866,7 @@ impl AppState {
 
     /// Closes every session (on app exit).
     pub fn shutdown(&self) {
+        self.baud.stop_all();
         self.repeaters.stop_all();
         self.file_sends.stop_all();
         self.sequences.stop_all();
@@ -932,6 +939,41 @@ impl AppState {
         self.repeaters
             .start(id, session, data, interval_ms, count)?;
         Ok(self.repeaters.status(id))
+    }
+
+    /// Starts listening for the session's baud rate (see
+    /// [`BaudSearches::start`]). Refused while something is being sent: a
+    /// send would fail halfway, as nothing can be sent during a search.
+    pub fn start_baud_search(&self, id: u32) -> Result<BaudStatus, String> {
+        if self.repeaters.status(id).running
+            || self.file_sends.status(id).running
+            || self.sequences.status(id).running
+        {
+            return Err("stop the timed send, file send or test sequence first".into());
+        }
+        self.baud
+            .start(id, &self.manager, serialbot_core::baud::Timing::default())?;
+        Ok(self.baud.status(id))
+    }
+
+    /// Cancels the session's baud rate search, if one runs; returns when
+    /// the port has its rate back.
+    pub fn stop_baud_search(&self, id: u32) -> BaudStatus {
+        self.baud.stop(id);
+        self.baud.status(id)
+    }
+
+    /// The session's current or last baud rate search.
+    pub fn baud_search_status(&self, id: u32) -> BaudStatus {
+        self.baud.status(id)
+    }
+
+    /// Changes the baud rate of the open port; it is kept when the session
+    /// reconnects.
+    pub fn set_baud_rate(&self, id: u32, baud_rate: u32) -> Result<(), String> {
+        self.manager
+            .set_baud_rate(SessionId(id), baud_rate)
+            .map_err(|e| e.to_string())
     }
 
     /// Stops the session's repeat job, if any.
@@ -1637,6 +1679,91 @@ mod tests {
         app.start_repeat(1, b"y".to_vec(), 60_000, None).unwrap();
         app.close(1).unwrap();
         assert!(!app.repeat_status(1).running, "closing stops the job");
+        app.shutdown();
+    }
+
+    #[test]
+    fn the_baud_rate_is_searched_and_changed_only_on_request() {
+        let (app, devices) = state();
+        let id = app.open(&request("mock0")).unwrap().id;
+        assert_eq!(app.baud_search_status(id), BaudStatus::default());
+        assert!(app.start_baud_search(99).is_err());
+        let device = devices.lock().unwrap()["mock0"].clone();
+
+        let started = app.start_baud_search(id).unwrap();
+        assert!(started.running && !started.finished);
+        assert_eq!(started.current, 115_200);
+        assert!(app.start_baud_search(id).is_err());
+        // Once it listens, nothing else touches the port.
+        wait_until(|| app.baud_search_status(id).trying.is_some());
+        assert!(app.write(id, b"x").is_err());
+        assert!(app.set_baud_rate(id, 9600).is_err());
+        wait_until(|| {
+            device.send_at(b"boot 1.4.2 ok temp=24.3\r\n", 9600);
+            !app.baud_search_status(id).running
+        });
+        let found = app.baud_search_status(id);
+        assert!(found.finished && found.heard > 0 && found.trying.is_none());
+        assert!(found.error.is_none());
+        assert_eq!(
+            (found.guesses[0].baud_rate, found.guesses[0].sure),
+            (9600, true)
+        );
+        assert!(found.guesses[0].sample.contains("temp=24.3"));
+        // The port keeps its rate until the user picks one.
+        assert_eq!(device.baud_rate(), 115_200);
+        assert!(device.take_written().is_empty());
+        app.set_baud_rate(id, 9600).unwrap();
+        assert_eq!(device.baud_rate(), 9600);
+        assert!(app.set_baud_rate(99, 9600).is_err());
+        app.close(id).unwrap();
+        assert_eq!(app.baud_search_status(id), BaudStatus::default());
+    }
+
+    #[test]
+    fn a_baud_search_is_cancelled_by_the_user_and_by_closing_the_port() {
+        let (app, devices) = state();
+        let id = app.open(&request("mock0")).unwrap().id;
+        let device = devices.lock().unwrap()["mock0"].clone();
+        app.start_baud_search(id).unwrap();
+        let cancelled = app.stop_baud_search(id);
+        assert!(!cancelled.running && !cancelled.finished);
+        assert!(cancelled.guesses.is_empty() && cancelled.error.is_none());
+        assert_eq!(device.baud_rate(), 115_200);
+        app.write(id, b"x").unwrap();
+
+        app.start_baud_search(id).unwrap();
+        app.release(id).unwrap();
+        assert!(!app.baud_search_status(id).running);
+        // A closed port cannot be searched; the reason is in the status.
+        app.start_baud_search(id).unwrap();
+        wait_until(|| !app.baud_search_status(id).running);
+        let failed = app.baud_search_status(id);
+        assert!(!failed.finished && failed.error.is_some());
+
+        // Losing the device ends it too.
+        app.reconnect(id).unwrap();
+        app.start_baud_search(id).unwrap();
+        let device = devices.lock().unwrap()["mock0"].clone();
+        device.disconnect();
+        wait_until(|| !app.baud_search_status(id).running);
+        assert!(app.baud_search_status(id).error.is_some());
+        app.shutdown();
+        assert_eq!(app.baud_search_status(id), BaudStatus::default());
+    }
+
+    #[test]
+    fn no_baud_search_starts_while_something_is_sent() {
+        let (app, _devices) = state();
+        let id = app.open(&request("mock0")).unwrap().id;
+        app.start_repeat(id, b"ping".to_vec(), 10, None).unwrap();
+        assert!(
+            app.start_baud_search(id)
+                .unwrap_err()
+                .contains("timed send")
+        );
+        app.stop_repeat(id);
+        app.start_baud_search(id).unwrap();
         app.shutdown();
     }
 

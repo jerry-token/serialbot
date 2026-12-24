@@ -25,6 +25,8 @@ export interface Preferences {
    * the device anyway; it starts folded away.
    */
   ttySendBar: boolean;
+  /** Point at the baud rate button when received data looks garbled. */
+  baudHint: boolean;
 }
 
 export const DEFAULT_PREFS: Preferences = {
@@ -35,6 +37,7 @@ export const DEFAULT_PREFS: Preferences = {
   maxLines: 50_000,
   alwaysOnTop: false,
   ttySendBar: false,
+  baudHint: true,
 };
 
 export const FONT_SIZE_RANGE = [9, 24] as const;
@@ -91,6 +94,7 @@ export function normalize(value: unknown): Preferences {
     maxLines: Math.round(clamp(num(v.maxLines, DEFAULT_PREFS.maxLines), MAX_LINES_RANGE)),
     alwaysOnTop: v.alwaysOnTop === true,
     ttySendBar: v.ttySendBar === true,
+    baudHint: v.baudHint !== false,
   };
 }
 

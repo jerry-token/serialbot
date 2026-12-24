@@ -267,3 +267,57 @@ for (const locale of ["en-US", "zh-CN"]) {
     });
   }
 }
+
+// The baud rate panel in each of its states: before, during and after a
+// search, with long samples; and the dot that points at its button.
+for (const locale of ["en-US", "zh-CN"]) {
+  for (const viewport of SIZES) {
+    test(`${locale}: the baud rate panel fits at ${viewport.width} × ${viewport.height}`, async ({
+      browser,
+    }) => {
+      const context = await browser.newContext({ locale, viewport });
+      for (const [how, buttons] of [
+        ["sure", 1],
+        ["unsure", 2],
+        ["noise", 0],
+        ["silent", 0],
+      ] as const) {
+        const page = await context.newPage();
+        await page.goto(`/e2e/harness.html?baud=${how}`);
+        await expect(page.locator(".toolbar .danger")).toBeVisible();
+        const button = page.locator(".baud-button");
+        await expect(button.locator(".badge-dot")).toHaveCount(0);
+        await button.click();
+        const panel = page.locator(".baud-panel");
+        const inside = async (step: string) => {
+          await fits(page, `${how}: ${step}`);
+          expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+        };
+        await inside("before");
+        await panel.locator(".baud-buttons button").click();
+        await expect(panel.getByRole("status")).toContainText("1500000");
+        await inside("during");
+        await expect(panel.locator("li button")).toHaveCount(buttons);
+        await expect(panel.getByRole("status")).not.toContainText("…");
+        await inside("after");
+        if (buttons > 0) {
+          await panel.locator("li button").first().click();
+          await expect(page.locator(".toolbar .baud")).toHaveValue("1500000");
+          await expect(panel).toHaveCount(0);
+        }
+        await page.close();
+      }
+      const page = await context.newPage();
+      const toolbar = async () => (await page.locator(".toolbar").boundingBox())?.height;
+      await page.goto("/e2e/harness.html?baud=sure");
+      await expect(page.locator(".toolbar .danger")).toBeVisible();
+      const plain = await toolbar();
+      await page.goto("/e2e/harness.html?baud=garbled");
+      await expect(page.locator(".baud-button .badge-dot")).toBeVisible();
+      await fits(page, "garbled");
+      // The dot takes no room.
+      expect(await toolbar()).toBe(plain);
+      await context.close();
+    });
+  }
+}

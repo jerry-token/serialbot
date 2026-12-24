@@ -151,6 +151,33 @@ export interface CaptureStatus {
   error: string | null;
 }
 
+/** A baud rate that made sense of what the device sent. */
+export interface BaudGuess {
+  baudRate: number;
+  /** Whether it is all but certain. */
+  sure: boolean;
+  /** Share of the data that made sense, 0 to 100. */
+  score: number;
+  /** The start of what was received at this rate. */
+  sample: string;
+}
+
+/** A session's baud rate search: where it is, or how it ended. */
+export interface BaudStatus {
+  running: boolean;
+  /** It ended with a result (not cancelled, not failed). */
+  finished: boolean;
+  /** The port's own rate, which it has again after the search. */
+  current: number;
+  /** The rate being listened at. */
+  trying: number | null;
+  /** Bytes received so far, at all rates. */
+  heard: number;
+  /** Best first; empty until the search ends. */
+  guesses: BaudGuess[];
+  error: string | null;
+}
+
 /** Progress of a session's timed send. */
 export interface RepeatStatus {
   running: boolean;
@@ -472,6 +499,13 @@ export interface Backend {
   stopCapture(id: number): Promise<CaptureStatus>;
   captureStatus(id: number): Promise<CaptureStatus>;
   /** Sends `data` every `intervalMs`, `count` times or (null) until stopped. */
+  /** Starts listening for the baud rate; sends nothing and changes nothing for good. */
+  startBaudSearch(id: number): Promise<BaudStatus>;
+  /** Cancels the search; resolves when the port has its rate back. */
+  stopBaudSearch(id: number): Promise<BaudStatus>;
+  baudSearchStatus(id: number): Promise<BaudStatus>;
+  /** Changes the baud rate of the open port. */
+  setBaudRate(id: number, baudRate: number): Promise<void>;
   startRepeat(
     id: number,
     data: Uint8Array,
@@ -628,6 +662,10 @@ export const tauriBackend: Backend = {
     invoke("start_capture", { id, path, format, encoding, utcOffsetMin: utcOffsetMin() }),
   stopCapture: (id) => invoke("stop_capture", { id }),
   captureStatus: (id) => invoke("capture_status", { id }),
+  startBaudSearch: (id) => invoke("start_baud_search", { id }),
+  stopBaudSearch: (id) => invoke("stop_baud_search", { id }),
+  baudSearchStatus: (id) => invoke("baud_search_status", { id }),
+  setBaudRate: (id, baudRate) => invoke("set_baud_rate", { id, baudRate }),
   startRepeat: (id, data, intervalMs, count) =>
     invoke("start_repeat", { id, data: Array.from(data), intervalMs, count }),
   stopRepeat: (id) => invoke("stop_repeat", { id }),

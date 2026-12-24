@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use regex::bytes::Regex;
 
+use crate::baud::{self, Progress, Report, Timing};
 use crate::clock::Clock;
 use crate::log::{Actor, Cursor, Direction, EntryKind, LogBuffer, LogError, ReadResult};
 use crate::priority::{ReadPriority, raise_current_thread};
@@ -60,6 +61,10 @@ pub enum SessionError {
     /// The session is no longer open.
     #[error("session is {0:?}")]
     NotOpen(SessionState),
+    /// The baud rate is being detected ([`Session::detect_baud`]): nothing
+    /// can be sent, and the rate not changed, until that ends.
+    #[error("the baud rate is being detected; cancel that or wait for it to end")]
+    Detecting,
 }
 
 impl SessionError {
@@ -76,6 +81,7 @@ impl SessionError {
         match self {
             Self::NotOpen(_) | Self::Transport(TransportError::Disconnected) => true,
             Self::Log(_)
+            | Self::Detecting
             | Self::Transport(
                 TransportError::NotFound(_)
                 | TransportError::Busy(_)
@@ -121,6 +127,18 @@ pub struct WaitMatch {
 struct Inner {
     log: LogBuffer,
     state: SessionState,
+    /// Set while the baud rate is being detected.
+    probe: Option<Probe>,
+    /// Number of the newest probe.
+    probes: u64,
+}
+
+/// Takes received bytes instead of the log while the baud rate is being
+/// detected: at the wrong rates they are noise.
+struct Probe {
+    /// Tells this probe from one started after the connection was lost.
+    number: u64,
+    bytes: Vec<u8>,
 }
 
 struct Shared {
@@ -156,7 +174,10 @@ impl Shared {
     /// Marks the session closed whatever its state (a lost or failed
     /// session too), and wakes waiters.
     fn set_closed(&self) {
-        self.lock().state = SessionState::Closed;
+        let mut inner = self.lock();
+        inner.state = SessionState::Closed;
+        inner.probe = None;
+        drop(inner);
         self.changed.notify_all();
     }
 
@@ -166,6 +187,8 @@ impl Shared {
         if inner.state == SessionState::Open {
             inner.state = state;
         }
+        // A probe ends with its connection, so it never touches the next.
+        inner.probe = None;
         drop(inner);
         self.changed.notify_all();
     }
@@ -215,6 +238,8 @@ impl Session {
             inner: Mutex::new(Inner {
                 log: LogBuffer::new(options.log_capacity)?,
                 state: SessionState::Open,
+                probe: None,
+                probes: 0,
             }),
             changed: Condvar::new(),
             stop: AtomicBool::new(false),
@@ -322,6 +347,8 @@ impl Session {
         // Holding the control lock keeps concurrent writers' entries in the
         // order their bytes go out.
         let mut control = lock(&self.control);
+        // Under the lock, so no byte goes out at a rate being tried.
+        self.ensure_not_detecting()?;
         let now = self.shared.clock.now_us();
         let seq = self.shared.lock().log.push_as(
             now,
@@ -402,8 +429,47 @@ impl Session {
     }
 
     /// Changes the baud rate without closing the port.
+    ///
+    /// Refused with [`SessionError::Detecting`] while the rate is being
+    /// detected.
     pub fn set_baud_rate(&self, baud_rate: u32) -> Result<(), SessionError> {
-        self.with_control(|c| c.set_baud_rate(baud_rate))
+        self.ensure_open()?;
+        let mut control = lock(&self.control);
+        self.ensure_not_detecting()?;
+        Ok(control.set_baud_rate(baud_rate)?)
+    }
+
+    /// Finds the device's baud rate by listening at `current` and the common
+    /// rates (see [`baud::detect`]); the port is back at `current` when this
+    /// returns, whatever the outcome. Only the caller changes the rate.
+    ///
+    /// Nothing is sent, and [`Session::write`] is refused meanwhile; DTR, RTS
+    /// and BREAK still work, so a board can be reset to make it talk. What is
+    /// received during the search does not go into the log; a marker says
+    /// how it ended.
+    ///
+    /// Blocks for up to `timing.limit`; setting `cancel` ends it within a
+    /// fraction of a second. Fails when the session is not open or is lost
+    /// or closed meanwhile, when a search is already running, and with
+    /// [`TransportError::Unsupported`] on connections without a baud rate.
+    pub fn detect_baud(
+        &self,
+        current: u32,
+        timing: &Timing,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(Progress),
+        actor: Actor,
+    ) -> Result<Report, SessionError> {
+        if !self.info().capabilities.live_baud_rate {
+            return Err(TransportError::Unsupported("a baud rate").into());
+        }
+        let mut listener = Listener::start(self, current, timing.settle)?;
+        let report = baud::detect(&mut listener, current, timing, cancel, progress)?;
+        // Restores the rate and hands received data back to the log.
+        drop(listener);
+        self.ensure_open()?;
+        self.mark_as(&detection_label(&report), actor);
+        Ok(report)
     }
 
     /// Waits until received bytes after `from` match `pattern`.
@@ -619,12 +685,140 @@ impl Session {
         }
     }
 
+    fn ensure_not_detecting(&self) -> Result<(), SessionError> {
+        if self.shared.lock().probe.is_some() {
+            return Err(SessionError::Detecting);
+        }
+        Ok(())
+    }
+
     fn with_control<T>(
         &self,
         f: impl FnOnce(&mut dyn TransportControl) -> Result<T, TransportError>,
     ) -> Result<T, SessionError> {
         self.ensure_open()?;
         Ok(f(lock(&self.control).as_mut())?)
+    }
+}
+
+/// The marker logged when a search ends.
+fn detection_label(report: &Report) -> String {
+    let outcome = if report.cancelled {
+        "cancelled".to_owned()
+    } else if let Some(best) = report.guesses.first() {
+        let doubt = if best.sure { "" } else { "?" };
+        format!("{}{doubt}", best.baud_rate)
+    } else if report.heard == 0 {
+        "nothing received".to_owned()
+    } else {
+        "no rate fits".to_owned()
+    };
+    format!("baud rate detection: {outcome}")
+}
+
+/// A session listened to at changing rates. While it exists, received bytes
+/// come here instead of the log; dropping it restores the rate.
+struct Listener<'a> {
+    session: &'a Session,
+    number: u64,
+    original: u32,
+    settle: Duration,
+}
+
+impl<'a> Listener<'a> {
+    fn start(session: &'a Session, original: u32, settle: Duration) -> Result<Self, SessionError> {
+        session.ensure_open()?;
+        // A write that is under way finishes at the original rate.
+        let _control = lock(&session.control);
+        let mut inner = session.shared.lock();
+        if inner.probe.is_some() {
+            return Err(SessionError::Detecting);
+        }
+        inner.probes += 1;
+        let number = inner.probes;
+        inner.probe = Some(Probe {
+            number,
+            bytes: Vec::new(),
+        });
+        Ok(Self {
+            session,
+            number,
+            original,
+            settle,
+        })
+    }
+
+    /// The bytes received so far; `None` once the connection was lost.
+    fn take(&self, inner: &mut Inner) -> Option<Vec<u8>> {
+        inner
+            .probe
+            .as_mut()
+            .filter(|p| p.number == self.number)
+            .map(|p| std::mem::take(&mut p.bytes))
+    }
+
+    /// Changes the rate, if the connection is still the one listened to.
+    fn change(&self, baud_rate: u32) -> Result<(), SessionError> {
+        let mut control = lock(&self.session.control);
+        if self.take(&mut self.session.shared.lock()).is_none() {
+            return Err(SessionError::NotOpen(self.session.state()));
+        }
+        Ok(control.set_baud_rate(baud_rate)?)
+    }
+}
+
+impl baud::Line for Listener<'_> {
+    type Error = SessionError;
+
+    fn set_rate(&mut self, baud_rate: u32) -> Result<bool, SessionError> {
+        match self.change(baud_rate) {
+            Ok(()) => {
+                let _ = self.take(&mut self.session.shared.lock());
+                Ok(true)
+            }
+            Err(e) if e.is_device_gone() => Err(e),
+            // The adapter or its driver cannot do this rate.
+            Err(_) => Ok(false),
+        }
+    }
+
+    fn listen(&mut self, wait: Duration) -> Result<Vec<u8>, SessionError> {
+        let deadline = Instant::now() + wait;
+        let shared = &self.session.shared;
+        let mut inner = shared.lock();
+        loop {
+            let Some(bytes) = self.take(&mut inner) else {
+                return Err(SessionError::NotOpen(inner.state.clone()));
+            };
+            let left = deadline.saturating_duration_since(Instant::now());
+            if !bytes.is_empty() || left.is_zero() {
+                return Ok(bytes);
+            }
+            inner = shared
+                .changed
+                .wait_timeout(inner, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+}
+
+impl Drop for Listener<'_> {
+    fn drop(&mut self) {
+        // Fails only when the port is gone; reopening it uses the original
+        // rate anyway.
+        if self.change(self.original).is_ok() {
+            // The adapter may still hold bytes received at the last rate.
+            std::thread::sleep(self.settle);
+        }
+        let mut inner = self.session.shared.lock();
+        if inner
+            .probe
+            .as_ref()
+            .is_some_and(|p| p.number == self.number)
+        {
+            inner.probe = None;
+        }
     }
 }
 
@@ -675,7 +869,13 @@ enum Received {
 fn deliver(shared: &Shared, received: Received) {
     match received {
         Received::Data(at, bytes) => {
-            shared.lock().log.push_data(at, Direction::Rx, bytes);
+            let mut inner = shared.lock();
+            if let Some(probe) = &mut inner.probe {
+                probe.bytes.extend_from_slice(&bytes);
+            } else {
+                inner.log.push_data(at, Direction::Rx, bytes);
+            }
+            drop(inner);
             shared.changed.notify_all();
         }
         Received::Marker(at, label) => {
@@ -1504,6 +1704,259 @@ mod tests {
         w.push(5, b"xy");
         let m = w.find(&re("^")).unwrap();
         assert_eq!((m.seq, m.matched.len()), (5, 0));
+    }
+
+    /// Short enough for a test, long enough for the mock's 5 ms reads.
+    const QUICK: Timing = Timing {
+        limit: Duration::from_secs(8),
+        settle: Duration::from_millis(10),
+        dwell: Duration::from_millis(60),
+        promising: Duration::from_millis(200),
+    };
+
+    /// A device printing at `rate` until dropped.
+    struct Chatter {
+        stop: Arc<AtomicBool>,
+        thread: Option<JoinHandle<()>>,
+    }
+
+    impl Chatter {
+        fn start(device: &MockDevice, rate: u32) -> Self {
+            let (device, stop) = (device.clone(), Arc::new(AtomicBool::new(false)));
+            let flag = Arc::clone(&stop);
+            let thread = std::thread::spawn(move || {
+                while !flag.load(Ordering::SeqCst) {
+                    device.send_at(b"temp=24.31 hum=51.8 ok\r\n", rate);
+                    std::thread::sleep(Duration::from_millis(4));
+                }
+            });
+            Self {
+                stop,
+                thread: Some(thread),
+            }
+        }
+    }
+
+    impl Drop for Chatter {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::SeqCst);
+            self.thread.take().unwrap().join().unwrap();
+        }
+    }
+
+    fn markers(s: &Session) -> Vec<(String, Actor)> {
+        let r = s.read(Cursor(0), usize::MAX).unwrap();
+        r.entries
+            .into_iter()
+            .filter_map(|e| match e.kind {
+                EntryKind::Marker { label } => Some((label, e.actor)),
+                EntryKind::Data { .. } => None,
+            })
+            .collect()
+    }
+
+    fn detect(s: &Session) -> Result<Report, SessionError> {
+        let go = AtomicBool::new(false);
+        s.detect_baud(115_200, &QUICK, &go, &mut |_| {}, Actor::User)
+    }
+
+    #[test]
+    fn detection_reports_the_rate_and_leaves_the_port_and_log_alone() {
+        let (s, d, _c) = session();
+        let chatter = Chatter::start(&d, 38_400);
+        let mut rates = Vec::new();
+        let go = AtomicBool::new(false);
+        let report = s
+            .detect_baud(
+                115_200,
+                &QUICK,
+                &go,
+                &mut |p| rates.push(p.baud_rate),
+                Actor::Ai,
+            )
+            .unwrap();
+        drop(chatter);
+        assert_eq!(
+            report.sure().map(|g| g.baud_rate),
+            Some(38_400),
+            "{report:?}"
+        );
+        assert_eq!(rates[..2], [115_200, 9600]);
+        // The user has not chosen yet: the port is as it was.
+        assert_eq!(d.baud_rate(), 115_200);
+        let marker = ("baud rate detection: 38400".to_owned(), Actor::Ai);
+        assert_eq!(markers(&s), [marker]);
+        // Nothing heard during the search is in the log before its marker.
+        let first = s.read(Cursor(0), usize::MAX).unwrap().entries.remove(0);
+        assert!(matches!(first.kind, EntryKind::Marker { .. }), "{first:?}");
+        assert!(d.take_written().is_empty(), "nothing is ever sent");
+        // Afterwards everything works as before.
+        s.set_baud_rate(38_400).unwrap();
+        let from = s.end();
+        d.send_at(b"hello again\r\n", 38_400);
+        assert!(
+            s.wait_for(&re("hello again"), from, LONG, WIN)
+                .unwrap()
+                .is_some()
+        );
+        s.write(b"AT").unwrap();
+        assert_eq!(d.take_written(), b"AT");
+    }
+
+    #[test]
+    fn the_app_recognises_the_refusal_to_send() {
+        // `sendError` in app/src/App.tsx translates it by how it starts.
+        let text = SessionError::Detecting.to_string();
+        assert!(text.starts_with("the baud rate is being detected"));
+    }
+
+    #[test]
+    fn silence_noise_and_doubt_are_told_apart_in_the_log() {
+        let quick = Timing {
+            limit: Duration::from_millis(100),
+            ..QUICK
+        };
+        let go = AtomicBool::new(false);
+        let (s, _d, _c) = session();
+        let report = s
+            .detect_baud(9600, &quick, &go, &mut |_| {}, Actor::User)
+            .unwrap();
+        assert_eq!(report, Report::default());
+        assert_eq!(markers(&s)[0].0, "baud rate detection: nothing received");
+        let label = |report: &Report| detection_label(report);
+        let noise = Report {
+            heard: 90,
+            ..Report::default()
+        };
+        assert_eq!(label(&noise), "baud rate detection: no rate fits");
+        let doubt = Report {
+            guesses: vec![baud::Guess {
+                baud_rate: 9600,
+                sure: false,
+                score: 90,
+                sample: "ready".into(),
+            }],
+            ..noise
+        };
+        assert_eq!(label(&doubt), "baud rate detection: 9600?");
+    }
+
+    #[test]
+    fn while_detecting_nothing_is_sent_but_the_board_can_be_reset() {
+        let (s, d, _c) = session();
+        let s = Arc::new(s);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (started, at_work) = std::sync::mpsc::channel();
+        let search = {
+            let (s, cancel) = (Arc::clone(&s), Arc::clone(&cancel));
+            std::thread::spawn(move || {
+                let mut tell = |_| {
+                    let _ = started.send(());
+                };
+                s.detect_baud(9600, &QUICK, &cancel, &mut tell, Actor::User)
+            })
+        };
+        at_work.recv().unwrap();
+        for refused in [
+            s.write(b"AT").map(drop),
+            s.set_baud_rate(57_600),
+            detect(&s).map(drop),
+        ] {
+            let error = refused.unwrap_err();
+            assert!(matches!(error, SessionError::Detecting), "{error:?}");
+            assert!(!error.is_device_gone());
+        }
+        s.set_dtr(true).unwrap();
+        s.set_rts(false).unwrap();
+        s.send_break(Duration::from_millis(1)).unwrap();
+        assert!(d.dtr());
+        cancel.store(true, Ordering::SeqCst);
+        let asked = Instant::now();
+        let report = search.join().unwrap().unwrap();
+        assert!(report.cancelled);
+        assert!(asked.elapsed() < Duration::from_secs(1), "cancels promptly");
+        assert_eq!(d.baud_rate(), 9600);
+        assert!(d.take_written().is_empty());
+        assert_eq!(
+            markers(&s).last().unwrap().0,
+            "baud rate detection: cancelled"
+        );
+        s.write(b"AT").unwrap();
+    }
+
+    #[test]
+    fn losing_or_closing_the_port_ends_detection() {
+        // Unplugged.
+        let (s, d, _c) = session();
+        let unplug = {
+            let d = d.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(80));
+                d.disconnect();
+            })
+        };
+        let lost = detect(&s).unwrap_err();
+        assert!(lost.is_device_gone(), "{lost:?}");
+        unplug.join().unwrap();
+        // The session continues over a new connection, logging again.
+        let (again, d) = mock::connection("mock0", T);
+        s.reattach(again).unwrap();
+        d.send(b"back\r\n");
+        assert!(
+            s.wait_for(&re("back"), Cursor(0), LONG, WIN)
+                .unwrap()
+                .is_some()
+        );
+        s.write(b"AT").unwrap();
+        // Closed on request.
+        let s = Arc::new(s);
+        let closer = {
+            let s = Arc::clone(&s);
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(80));
+                s.close();
+            })
+        };
+        assert!(detect(&s).unwrap_err().is_device_gone());
+        closer.join().unwrap();
+        assert!(matches!(detect(&s), Err(SessionError::NotOpen(_))));
+    }
+
+    #[test]
+    fn a_search_cut_off_by_a_reconnect_does_not_touch_the_new_connection() {
+        let (s, old, _c) = session();
+        let stale = Listener::start(&s, 9600, Duration::ZERO).unwrap();
+        old.disconnect();
+        while s.state() == SessionState::Open {
+            std::thread::sleep(T);
+        }
+        let (again, new) = mock::connection("mock0", T);
+        s.reattach(again).unwrap();
+        let fresh = Listener::start(&s, 57_600, Duration::ZERO).unwrap();
+        drop(stale);
+        assert_eq!(
+            new.baud_rate(),
+            115_200,
+            "the old search restores nothing here"
+        );
+        assert!(matches!(s.write(b"x"), Err(SessionError::Detecting)));
+        drop(fresh);
+        assert_eq!(new.baud_rate(), 57_600);
+        s.write(b"x").unwrap();
+    }
+
+    #[test]
+    fn connections_without_a_baud_rate_are_refused() {
+        let mut capabilities = mock::connection("x", T).0.info.capabilities;
+        capabilities.live_baud_rate = false;
+        let (conn, _d) = mock::connection_with("net", T, capabilities);
+        let clock = Arc::new(ManualClock::new(0));
+        let s = Session::start(SessionId(2), conn, clock, SessionOptions::default()).unwrap();
+        assert!(matches!(
+            detect(&s),
+            Err(SessionError::Transport(TransportError::Unsupported(_)))
+        ));
+        assert!(markers(&s).is_empty());
     }
 }
 

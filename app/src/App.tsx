@@ -13,6 +13,7 @@ import type {
   CaptureStatus,
   ExportFormat,
   FileSendStatus,
+  BaudStatus,
   RepeatStatus,
   SequenceStatus,
   SignalsInfo,
@@ -70,6 +71,7 @@ import {
 import { askFramesSession } from "./framesSession";
 import { type Lang, strings } from "./i18n";
 import { DEFAULT_LIMITS, type Line, Terminal } from "./terminal";
+import { GarbleWatch } from "./garble";
 import { applyAppearance, loadPrefs, monoFontStack, resolveLanguage, savePrefs } from "./prefs";
 import { SettingsPanel } from "./components/SettingsPanel";
 
@@ -105,6 +107,9 @@ export const HISTORY_SIZE = 50;
 /** How often the progress of running timed sends is refreshed. */
 export const REPEAT_POLL_MS = 500;
 
+/** How often the progress of a running baud rate search is refreshed. */
+export const BAUD_POLL_MS = 200;
+
 /** How often the size of running captures is refreshed. */
 export const CAPTURE_POLL_MS = 1000;
 
@@ -138,6 +143,8 @@ interface SessionView {
   cursor: number;
   rx: number;
   tx: number;
+  /** Looks for the noise of a wrong baud rate. */
+  garble: GarbleWatch;
   reading: boolean;
   /** A change arrived while reading: read again afterwards. */
   again: boolean;
@@ -230,6 +237,11 @@ export function App({
   const [repeats, setRepeats] = useState<Record<number, RepeatStatus>>({});
   const [captures, setCaptures] = useState<Record<number, CaptureStatus>>({});
   const [fileSends, setFileSends] = useState<Record<number, FileSendStatus>>({});
+  // Baud rate searches by session, and why the button has a dot.
+  const [baudSearches, setBaudSearches] = useState<Record<number, BaudStatus>>({});
+  const [baudError, setBaudError] = useState<string | null>(null);
+  const [garbled, setGarbled] = useState<ReadonlySet<number>>(new Set());
+  const [baudReady, setBaudReady] = useState<ReadonlySet<number>>(new Set());
   const [showTimestamps, setShowTimestamps] = useState(true);
   const [hexView, setHexView] = useState(false);
   const [showSent, setShowSent] = useState(true);
@@ -362,6 +374,7 @@ export function App({
         cursor: 0,
         rx: 0,
         tx: 0,
+        garble: new GarbleWatch(),
         reading: false,
         again: false,
         ended: false,
@@ -391,7 +404,13 @@ export function App({
           view.terminal.push(chunk.entries);
           if (chunk.entries.length > 0) noteActivity(id);
           for (const e of chunk.entries) {
-            if (e.kind === "rx") view.rx += e.data.length;
+            if (e.kind === "rx") {
+              view.rx += e.data.length;
+              // In HEX nothing looks garbled, so nothing is pointed out.
+              if (!display.current.hex && view.garble.push(e.data, display.current.encoding)) {
+                setGarbled((all) => new Set(all).add(id));
+              }
+            }
             if (e.kind === "tx") view.tx += e.data.length;
           }
           if (chunk.missed > 0 || chunk.entries.length > 0) redraw();
@@ -626,16 +645,17 @@ export function App({
     if (network) refreshAddresses();
   }, [network]);
 
-  const open = async () => {
+  /** Opens the port in the connection bar; its session's id, or null if it failed. */
+  const open = async (): Promise<number | null> => {
     if ("error" in target) {
       setError(t.endpointErrors[target.error]);
-      return;
+      return null;
     }
     // Network endpoints ignore the line settings.
     const baudRate = settings.kind === "serial" ? Number(settings.baudRate) : 115200;
     if (!Number.isInteger(baudRate) || baudRate <= 0) {
       setError(t.invalidBaud);
-      return;
+      return null;
     }
     setBusy(true);
     try {
@@ -653,6 +673,10 @@ export function App({
       });
       setSessions((list) => (list.some((s) => s.id === opened.id) ? list : [...list, opened]));
       setActiveId(opened.id);
+      // A tab opened again may have another rate now: look again, unless
+      // its garbled data was pointed out before.
+      const view = views.current.get(opened.id);
+      if (view && !view.garble.reported) view.garble = new GarbleWatch();
       void pull(opened.id);
       setError(null);
       if (settings.kind === "tcp" || settings.kind === "udp") {
@@ -660,11 +684,102 @@ export function App({
         setRecentHosts(recent);
         saveRecentHosts(storage, recent);
       }
+      return opened.id;
     } catch (e) {
       setError(errorMessage(e));
+      return null;
     } finally {
       setBusy(false);
     }
+  };
+
+  // Finding the baud rate: only on the user's click, on the port in the
+  // connection bar (opened first if it is closed). The search changes
+  // nothing; `applyBaudRate` does, on another click.
+  const startBaudSearch = async () => {
+    setBaudError(null);
+    const id = portSession?.id ?? (await open());
+    if (id === null) return;
+    try {
+      const jobs = await Promise.all([
+        backend.repeatStatus(id),
+        backend.fileSendStatus(id),
+        backend.sequenceStatus(id),
+      ]);
+      if (jobs.some((j) => j.running)) {
+        setBaudError(t.baudBusy);
+        return;
+      }
+      const status = await backend.startBaudSearch(id);
+      // An AI agent may have opened the port at another rate than the box
+      // says; the panel speaks of the port's own rate, so show that.
+      setSettings((s) => ({ ...s, baudRate: String(status.current) }));
+      setBaudSearches((all) => ({ ...all, [id]: status }));
+    } catch (e) {
+      setBaudError(errorMessage(e));
+    }
+  };
+  const cancelBaudSearch = async () => {
+    if (!portSession) return;
+    const { id } = portSession;
+    try {
+      const status = await backend.stopBaudSearch(id);
+      setBaudSearches((all) => ({ ...all, [id]: status }));
+    } catch (e) {
+      setBaudError(errorMessage(e));
+    }
+  };
+  const applyBaudRate = async (baudRate: number) => {
+    try {
+      // The port may have been closed since; then the rate is for opening it.
+      if (portSession) await backend.setBaudRate(portSession.id, baudRate);
+      setSettings((s) => ({ ...s, baudRate: String(baudRate) }));
+      setBaudSearches(({ [portSession?.id ?? -1]: _done, ...rest }) => rest);
+      setError(null);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  const searchedIds = Object.entries(baudSearches)
+    .filter(([, b]) => b.running)
+    .map(([id]) => Number(id))
+    .join(",");
+  useEffect(() => {
+    if (searchedIds === "") return undefined;
+    const timer = setInterval(() => {
+      for (const id of searchedIds.split(",").map(Number)) {
+        backend.baudSearchStatus(id).then(
+          (status) => {
+            setBaudSearches((all) => ({ ...all, [id]: status }));
+            if (status.finished) setBaudReady((all) => new Set(all).add(id));
+          },
+          (e: unknown) => setBaudError(errorMessage(e)),
+        );
+      }
+    }, BAUD_POLL_MS);
+    return () => clearInterval(timer);
+  }, [backend, searchedIds]);
+  const portId = portSession?.id ?? null;
+  // What went wrong on one port is not shown on the next.
+  useEffect(() => setBaudError(null), [settings.port]);
+  const baudSeen = useCallback(() => {
+    const without = (all: ReadonlySet<number>) =>
+      portId !== null && all.has(portId) ? new Set([...all].filter((id) => id !== portId)) : all;
+    setGarbled(without);
+    setBaudReady(without);
+  }, [portId]);
+  const baudNews =
+    portId === null
+      ? null
+      : baudReady.has(portId)
+        ? "ready"
+        : prefs.baudHint && garbled.has(portId)
+          ? "garbled"
+          : null;
+  // The backend refuses to send during a search; say so in the user's language.
+  const sendError = (e: unknown) => {
+    const text = errorMessage(e);
+    return text.startsWith("the baud rate is being detected") ? t.baudNoSend : text;
   };
 
   // Closes the port but keeps the tab and its log; Open continues it.
@@ -752,7 +867,7 @@ export function App({
           : Uint8Array.from(await backend.encodeText(data, encoding));
       await backend.writeData(active.id, bytes);
     } catch (e) {
-      setError(errorMessage(e));
+      setError(sendError(e));
     }
   };
   // The Plot view: numbers from received lines, kept from the first opening on.
@@ -827,7 +942,7 @@ export function App({
       const text = send.text;
       setHistory((h) => [...h.filter((x) => x !== text), text].slice(-HISTORY_SIZE));
     } catch (e) {
-      setError(errorMessage(e));
+      setError(sendError(e));
     }
   };
 
@@ -837,7 +952,7 @@ export function App({
     encoding,
     invalidHex: t.invalidHex,
     onResult: setError,
-    errorMessage,
+    errorMessage: sendError,
   });
   const sendCommand = (c: Command) => (active ? commandRunner.send(active.id, c) : undefined);
   // Runs a group on the session selected when it starts.
@@ -1185,6 +1300,17 @@ export function App({
                 onNamePort={namePort}
                 onRemoveName={removePortName}
                 onLoadNames={() => void refreshNames()}
+                baud={{
+                  status: portId === null ? null : (baudSearches[portId] ?? null),
+                  error: baudError,
+                  news: baudNews,
+                  remind: prefs.baudHint,
+                  onStart: () => void startBaudSearch(),
+                  onCancel: () => void cancelBaudSearch(),
+                  onUse: (rate) => void applyBaudRate(rate),
+                  onRemind: (on) => setPrefs({ ...prefs, baudHint: on }),
+                  onSeen: baudSeen,
+                }}
               />
             )}
             <SessionTabs

@@ -30,6 +30,7 @@ import type {
   CaptureStatus,
   FileSendStatus,
   ExportFormat,
+  BaudStatus,
   RepeatStatus,
   SessionStateName,
   SequenceStatus,
@@ -58,6 +59,16 @@ const PORTS: PortInfo[] = [
     serialNumber: null,
   },
 ];
+
+const NO_BAUD: BaudStatus = {
+  running: false,
+  finished: false,
+  current: 0,
+  trying: null,
+  heard: 0,
+  guesses: [],
+  error: null,
+};
 
 interface FakeSession {
   info: SessionInfo;
@@ -352,6 +363,35 @@ class FakeBackend implements Backend {
   async repeatStatus(id: number) {
     const job = this.repeats.get(id);
     return { running: job?.running ?? false, sent: job?.sent ?? 0, error: job?.error ?? null };
+  }
+
+  /** Baud rate searches; `finishBaud` ends one. */
+  baud = new Map<number, BaudStatus>();
+  baudStarts: number[] = [];
+  bauds: Array<[number, number]> = [];
+  failBaud: string | null = null;
+  async startBaudSearch(id: number) {
+    if (this.failBaud) throw this.failBaud;
+    this.baudStarts.push(id);
+    const status = { ...NO_BAUD, running: true, current: 115200, trying: 115200 };
+    this.baud.set(id, status);
+    return status;
+  }
+  async stopBaudSearch(id: number) {
+    if (this.failBaud) throw this.failBaud;
+    return this.endBaud(id, {});
+  }
+  async baudSearchStatus(id: number) {
+    return this.baud.get(id) ?? NO_BAUD;
+  }
+  async setBaudRate(id: number, baudRate: number) {
+    if (this.failBaud) throw this.failBaud;
+    this.bauds.push([id, baudRate]);
+  }
+  endBaud(id: number, result: Partial<BaudStatus>) {
+    const status = { ...(this.baud.get(id) ?? NO_BAUD), running: false, trying: null, ...result };
+    this.baud.set(id, status);
+    return status;
   }
 
   openPath: string | null = "/home/me/fw.bin";
@@ -2641,6 +2681,229 @@ describe("App", () => {
     expect(deltas).toEqual(["", "+13ms", "+2.600s"]);
   });
 
+  const baudButton = () => screen.getByRole("button", { name: "Detect the baud rate" });
+  const baudPanel = () => within(screen.getByRole("dialog", { name: "Detect the baud rate" }));
+  const baudDot = () => baudButton().querySelector(".badge-dot") !== null;
+  /** Bytes of the noise a wrong rate gives. */
+  const NOISE = Array.from({ length: 500 }, (_, i) => [0x00, 0xf8, 0x80, 0x9e][i % 4]!);
+
+  it("finds the baud rate on a click and changes it on another", async () => {
+    const { backend, user } = setup();
+    await openPort(user);
+    await user.click(baudButton());
+    expect(backend.baudStarts).toEqual([]); // Opening the panel starts nothing.
+    await user.click(baudPanel().getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(baudPanel().getByRole("status")).toHaveTextContent("Listening at 115200…"));
+    act(() => void backend.baud.set(1, { ...backend.baud.get(1)!, trying: 9600, heard: 42 }));
+    await waitFor(() =>
+      expect(baudPanel().getByRole("status")).toHaveTextContent("Listening at 9600… 42 bytes received"),
+    );
+    backend.endBaud(1, {
+      finished: true,
+      heard: 99,
+      guesses: [
+        { baudRate: 9600, sure: true, score: 100, sample: "temp=24.3" },
+        { baudRate: 4800, sure: false, score: 80, sample: "xx" },
+      ],
+    });
+    await waitFor(() =>
+      expect(baudPanel().getByRole("status")).toHaveTextContent("The device sends at 9600."),
+    );
+    expect(baudPanel().getByText("temp=24.3")).toBeInTheDocument();
+    expect(baudPanel().queryByText("xx")).toBeNull();
+    await waitFor(() => expect(baudDot()).toBe(false)); // The result is being looked at.
+    // Nothing has changed yet.
+    expect(backend.bauds).toEqual([]);
+    expect(screen.getByLabelText("Baud")).toHaveValue("115200");
+    await user.click(baudPanel().getByRole("button", { name: "Use 9600" }));
+    await waitFor(() => expect(screen.getByLabelText("Baud")).toHaveValue("9600"));
+    expect(backend.bauds).toEqual([[1, 9600]]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Opened again, the panel starts from the beginning.
+    await user.click(baudButton());
+    expect(baudPanel().getByRole("button", { name: "Start" })).toBeInTheDocument();
+  });
+
+  it("opens a closed port to detect its baud rate", async () => {
+    const { backend, user } = setup();
+    await waitFor(() => expect(screen.getByLabelText("Port")).toHaveValue("COM3"));
+    await user.click(baudButton());
+    await user.click(baudPanel().getByRole("button", { name: "Open the port and start" }));
+    await waitFor(() => expect(backend.baudStarts).toEqual([1]));
+    expect(backend.opened).toHaveLength(1);
+    await user.click(await baudPanel().findByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(baudPanel().getByRole("button", { name: "Start" })).toBeInTheDocument(),
+    );
+    expect(backend.bauds).toEqual([]);
+  });
+
+  it("shows the port's own rate when an agent opened it at another", async () => {
+    const { backend, user } = setup();
+    await openPort(user);
+    const start = backend.startBaudSearch.bind(backend);
+    backend.startBaudSearch = async (id) => ({ ...(await start(id)), current: 57600 });
+    await user.click(baudButton());
+    expect(screen.getByLabelText("Baud")).toHaveValue("115200");
+    await user.click(baudPanel().getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(screen.getByLabelText("Baud")).toHaveValue("57600"));
+    expect(backend.bauds).toEqual([]);
+  });
+
+  it("does not search a port that cannot be opened", async () => {
+    const backend = new FakeBackend();
+    backend.failOpen = "busy";
+    const { user } = setup(backend);
+    await waitFor(() => expect(screen.getByLabelText("Port")).toHaveValue("COM3"));
+    await user.click(baudButton());
+    await user.click(baudPanel().getByRole("button", { name: "Open the port and start" }));
+    await waitFor(() => expect(status()).toHaveTextContent("busy"));
+    expect(backend.baudStarts).toEqual([]);
+  });
+
+  it.each([
+    [{ heard: 0 }, "The device sent nothing."],
+    [{ heard: 50 }, "no common rate makes sense of it"],
+    [
+      { guesses: [{ baudRate: 115200, sure: true, score: 100, sample: "ok" }] },
+      "The current rate, 115200, is right.",
+    ],
+  ])("explains a search that offers nothing to change (%#)", async (result, text) => {
+    const { backend, user } = setup();
+    await openPort(user);
+    await user.click(baudButton());
+    await user.click(baudPanel().getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(backend.baudStarts).toEqual([1]));
+    backend.endBaud(1, { finished: true, ...result });
+    await waitFor(() => expect(baudPanel().getByRole("status")).toHaveTextContent(text));
+    expect(baudPanel().queryByRole("button", { name: /^Use / })).toBeNull();
+    await user.click(baudPanel().getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(backend.baudStarts).toEqual([1, 1]));
+  });
+
+  it("goes on searching with the panel closed and says when it ended", async () => {
+    const { backend, user } = setup();
+    await openPort(user);
+    await user.click(baudButton());
+    await user.click(baudPanel().getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(backend.baudStarts).toEqual([1]));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(baudButton()).toHaveAttribute("title", "Listening at 115200…"));
+    backend.endBaud(1, {
+      finished: true,
+      heard: 20,
+      guesses: [
+        { baudRate: 9600, sure: false, score: 90, sample: "abc" },
+        { baudRate: 19200, sure: false, score: 70, sample: "def" },
+      ],
+    });
+    await waitFor(() => expect(baudDot()).toBe(true));
+    expect(baudButton()).toHaveAttribute("title", "The baud rate search has ended");
+    await user.click(baudButton());
+    expect(baudPanel().getByRole("status")).toHaveTextContent("No rate is certain.");
+    expect(baudPanel().getAllByRole("button", { name: /^Use / })).toHaveLength(2);
+    await waitFor(() => expect(baudDot()).toBe(false));
+    // The port was closed since: the rate is for the next opening.
+    act(() => backend.setState(1, "closed"));
+    await waitFor(() =>
+      expect(baudPanel().getByRole("button", { name: "Open the port and start" })).toBeInTheDocument(),
+    );
+  });
+
+  it("reports what keeps the search from working", async () => {
+    const { backend, user } = setup();
+    await openPort(user);
+    backend.repeats.set(1, { running: true, sent: 1, error: null, data: [], intervalMs: 10 });
+    await user.click(baudButton());
+    const alert = () => baudPanel().getByRole("alert");
+    await user.click(baudPanel().getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(alert()).toHaveTextContent("Stop the timed send"));
+    expect(backend.baudStarts).toEqual([]);
+    backend.repeats.clear();
+    backend.failBaud = "no such session";
+    await user.click(baudPanel().getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(alert()).toHaveTextContent("no such session"));
+    backend.failBaud = null;
+    await user.click(baudPanel().getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(baudPanel().queryByRole("alert")).toBeNull());
+    backend.failBaud = "cannot stop";
+    await user.click(baudPanel().getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(alert()).toHaveTextContent("cannot stop"));
+    backend.failBaud = "rate not supported";
+    backend.endBaud(1, {
+      finished: true,
+      guesses: [{ baudRate: 9600, sure: true, score: 100, sample: "ok" }],
+    });
+    await user.click(await baudPanel().findByRole("button", { name: "Use 9600" }));
+    await waitFor(() => expect(status()).toHaveTextContent("rate not supported"));
+    expect(screen.getByLabelText("Baud")).toHaveValue("115200");
+    // Another port starts without the old message.
+    await user.selectOptions(screen.getByLabelText("Port"), "COM4");
+    await user.click(baudButton());
+    expect(baudPanel().queryByRole("alert")).toBeNull();
+  });
+
+  it("says in the user's words that nothing is sent during a search", async () => {
+    const { backend, user } = setup();
+    await openPort(user);
+    backend.writeData = async () => {
+      throw "the baud rate is being detected; cancel that or wait for it to end";
+    };
+    await user.type(screen.getByLabelText("Send"), "x{Enter}");
+    await waitFor(() => expect(status()).toHaveTextContent("SerialBot is detecting the baud rate"));
+  });
+
+  it("points at the detect button once when data looks garbled", async () => {
+    const { backend, user } = setup();
+    await openPort(user);
+    act(() => backend.receive(1, "a readable line\r\n".repeat(20)));
+    await waitFor(() => expect(log()).toHaveTextContent("a readable line"));
+    expect(baudDot()).toBe(false);
+    act(() => backend.receiveBytes(1, NOISE));
+    await waitFor(() => expect(baudDot()).toBe(true));
+    expect(baudButton()).toHaveAttribute("title", expect.stringContaining("looks garbled"));
+    // Only a dot: nothing opened, nothing started.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(backend.baudStarts).toEqual([]);
+    await user.click(baudButton());
+    await waitFor(() => expect(baudDot()).toBe(false));
+    await user.keyboard("{Escape}");
+    act(() => backend.receiveBytes(1, NOISE));
+    act(() => backend.receive(1, "END\n"));
+    await waitFor(() => expect(log()).toHaveTextContent("END"));
+    expect(baudDot()).toBe(false);
+  });
+
+  it("looks for garbled data again when a port is opened again", async () => {
+    const { backend, user } = setup();
+    await openPort(user);
+    act(() => backend.receive(1, "a readable line\r\n".repeat(200)));
+    await waitFor(() => expect(log()).toHaveTextContent("a readable line"));
+    await user.click(within(screen.getByLabelText("Baud").closest(".toolbar") as HTMLElement).getByRole("button", { name: "Close" }));
+    await user.click(await screen.findByRole("button", { name: "Open" }));
+    await waitFor(() => expect(status()).toHaveTextContent("COM3 · Open"));
+    act(() => backend.receiveBytes(1, NOISE));
+    await waitFor(() => expect(baudDot()).toBe(true));
+  });
+
+  it("shows no dot in HEX or when the user turned it off", async () => {
+    const { backend, user, storage } = setup();
+    await openPort(user);
+    await user.click(screen.getByLabelText("Hex view"));
+    act(() => backend.receiveBytes(1, NOISE));
+    await waitFor(() => expect(log()).toHaveTextContent("f8 80 9e"));
+    expect(baudDot()).toBe(false);
+    await user.click(screen.getByLabelText("Hex view"));
+    await user.click(baudButton());
+    await user.click(baudPanel().getByRole("checkbox"));
+    await user.keyboard("{Escape}");
+    expect(JSON.parse(storage.getItem("serialbot.preferences") ?? "{}").baudHint).toBe(false);
+    act(() => backend.receiveBytes(1, NOISE));
+    act(() => backend.receive(1, "END\n"));
+    await waitFor(() => expect(log()).toHaveTextContent("END"));
+    expect(baudDot()).toBe(false);
+  });
+
   it("sends repeatedly until stopped", async () => {
     const { backend, user } = setup();
     await openPort(user);
@@ -3604,6 +3867,7 @@ describe("Settings page", () => {
       maxLines: 1000,
       alwaysOnTop: true,
       ttySendBar: false,
+      baudHint: true,
     });
     await user.selectOptions(panel.getByLabelText("Theme"), "system");
     expect(document.documentElement.dataset.theme).toBe("light");

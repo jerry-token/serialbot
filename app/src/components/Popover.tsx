@@ -5,6 +5,8 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 interface Props {
   /** Accessible name of the button and the panel. */
   label: string;
+  /** Tooltip of the button, when it says more than the label. */
+  title?: string;
   /** What the button shows. */
   button: ReactNode;
   className?: string;
@@ -42,6 +44,7 @@ export function shiftIntoWindow(left: number, right: number, width: number): num
  */
 export function Popover({
   label,
+  title,
   button,
   className = "",
   alignRight = false,
@@ -95,7 +98,7 @@ export function Popover({
         type="button"
         className={className}
         aria-label={label}
-        title={label}
+        title={title ?? label}
         aria-expanded={open}
         disabled={disabled}
         onClick={() => {

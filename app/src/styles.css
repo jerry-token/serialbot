@@ -378,6 +378,67 @@ label.check {
   flex-shrink: 0;
 }
 
+/* The baud rate search, in the popover of the gauge button. */
+.baud-button {
+  position: relative;
+}
+
+.baud-button .badge-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  background: var(--accent);
+}
+
+.baud-button.searching {
+  color: var(--accent);
+}
+
+.baud-panel {
+  grid-column: 1 / -1;
+  white-space: normal;
+  display: grid;
+  gap: 8px;
+  width: min(340px, calc(100vw - 40px));
+  max-height: min(420px, calc(100vh - 120px));
+  overflow: hidden auto;
+}
+
+.baud-panel p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.baud-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.baud-panel li {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
+.baud-panel li code {
+  justify-self: stretch;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.popover .baud-panel .baud-remind {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+}
+
 .local-addresses-head {
   display: flex;
   align-items: center;

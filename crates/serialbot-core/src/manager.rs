@@ -352,6 +352,32 @@ impl SessionManager {
         Ok(())
     }
 
+    /// The rate a session's port is set to; network endpoints have one too,
+    /// which means nothing.
+    pub fn baud_rate(&self, id: SessionId) -> Result<u32, ManagerError> {
+        self.lock()
+            .configs
+            .get(&id)
+            .map(|c| c.baud_rate)
+            .ok_or(ManagerError::UnknownSession(id))
+    }
+
+    /// Finds a session's baud rate by listening ([`Session::detect_baud`]).
+    /// The rate itself is not changed: call
+    /// [`SessionManager::set_baud_rate`] with the one to use.
+    pub fn detect_baud(
+        &self,
+        id: SessionId,
+        timing: &crate::baud::Timing,
+        cancel: &std::sync::atomic::AtomicBool,
+        progress: &mut dyn FnMut(crate::baud::Progress),
+        actor: crate::log::Actor,
+    ) -> Result<crate::baud::Report, ManagerError> {
+        let session = self.get(id)?;
+        let current = self.baud_rate(id)?;
+        Ok(session.detect_baud(current, timing, cancel, progress, actor)?)
+    }
+
     /// Turns automatic reconnecting of a session on or off.
     pub fn set_auto_reconnect(&self, id: SessionId, on: bool) -> Result<(), ManagerError> {
         let mut reg = self.lock();
@@ -764,6 +790,41 @@ mod tests {
             Err(ManagerError::UnknownSession(_))
         ));
         m.remove(s.id()).unwrap();
+    }
+
+    #[test]
+    fn detection_starts_at_the_configured_rate_and_does_not_change_it() {
+        let (m, _present, devices) = pluggable();
+        let s = m.open(&cfg("COM1"), None).unwrap();
+        m.set_baud_rate(s.id(), 57_600).unwrap();
+        let mut tried = Vec::new();
+        let go = std::sync::atomic::AtomicBool::new(false);
+        let timing = crate::baud::Timing {
+            limit: Duration::from_millis(60),
+            settle: Duration::ZERO,
+            dwell: Duration::from_millis(10),
+            promising: Duration::from_millis(10),
+        };
+        let mut detect = |id| {
+            m.detect_baud(
+                id,
+                &timing,
+                &go,
+                &mut |p| tried.push(p.baud_rate),
+                crate::log::Actor::User,
+            )
+        };
+        assert_eq!(detect(s.id()).unwrap().heard, 0);
+        assert!(matches!(
+            detect(SessionId(99)),
+            Err(ManagerError::UnknownSession(_))
+        ));
+        assert_eq!(tried[0], 57_600);
+        // Reconnecting still uses the configured rate.
+        unplug(&s, &devices, 0);
+        m.reconnect(s.id()).unwrap();
+        assert_eq!(m.baud_rate(s.id()).unwrap(), 57_600);
+        assert!(m.baud_rate(SessionId(99)).is_err());
     }
 
     #[test]

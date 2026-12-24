@@ -573,6 +573,7 @@ async fn markers_and_queries_summarize_the_log() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines, reason = "a list")]
 async fn extra_commands_are_listed_and_called() {
     let h = Harness::start().await;
     let client = h.client().await;
@@ -590,10 +591,11 @@ async fn extra_commands_are_listed_and_called() {
             "session.rename",
             "session.auto_reconnect",
             "port.name",
+            "port.detect_baud",
             "io.break"
         ]
     );
-    assert_eq!(list["commands"][3]["args"]["ms"], 250);
+    assert_eq!(list["commands"][4]["args"]["ms"], 250);
 
     let call_cmd = |name: &str, args: Value| json!({"name": name, "args": args});
     ok(
@@ -1269,7 +1271,7 @@ struct Recorder(Mutex<Vec<Action>>);
 
 impl Guard for Recorder {
     fn approve(&self, action: Action) -> Approval<'_> {
-        let refuse = action.detail.contains("no");
+        let refuse = action.detail.contains(r#""no""#);
         self.0.lock().unwrap().push(action);
         Box::pin(async move {
             if refuse {
@@ -1580,5 +1582,56 @@ async fn agents_name_ports_and_open_them_by_name() {
     assert!(bad.contains("args.name must be"), "{bad}");
     let gone = err(&client, "command.call", name("nowhere", json!("x"))).await;
     assert!(gone.contains("no port nowhere"), "{gone}");
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agents_find_the_baud_rate_and_the_port_keeps_its_own() {
+    let recorder = Arc::new(Recorder::default());
+    let h = Harness::start_with(Arc::clone(&recorder) as Arc<dyn Guard>).await;
+    let client = h.client().await;
+    ok(&client, "session.open", json!({"port": "mock0"})).await;
+    let device = h.device("mock0");
+    let stop = CancellationToken::new();
+    let (talking, stopped) = (device.clone(), stop.clone());
+    let chatter = std::thread::spawn(move || {
+        while !stopped.is_cancelled() {
+            talking.send_at(b"boot 1.4.2 ok temp=24.3\r\n", 9600);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    });
+    let detect = |args: Value| json!({"name": "port.detect_baud", "args": args});
+    let found = ok(&client, "command.call", detect(json!({"session": "s1"}))).await;
+    stop.cancel();
+    chatter.join().unwrap();
+    let best = &found["result"]["guesses"][0];
+    assert_eq!(
+        (&best["baud_rate"], &best["sure"]),
+        (&json!(9600), &json!(true)),
+        "{found}"
+    );
+    assert!(best["sample"].as_str().unwrap().contains("temp=24.3"));
+    assert!(found["result"]["heard_bytes"].as_u64().unwrap() > 0);
+    let asked = recorder.0.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(asked.tool, "command.call port.detect_baud");
+    // Changing the rate stays a separate, separately approved step.
+    assert_eq!(device.baud_rate(), 115_200);
+    assert!(device.take_written().is_empty());
+    ok(
+        &client,
+        "session.configure",
+        json!({"session": "s1", "baud_rate": 9600}),
+    )
+    .await;
+    assert_eq!(device.baud_rate(), 9600);
+
+    let silent = detect(json!({"session": "s1", "timeout_ms": 1000}));
+    let silent = ok(&client, "command.call", silent).await;
+    assert_eq!(silent["result"], json!({"guesses": [], "heard_bytes": 0}));
+    for bad in [json!(0), json!(60_001), json!("soon")] {
+        let args = detect(json!({"session": "s1", "timeout_ms": bad}));
+        let error = err(&client, "command.call", args).await;
+        assert!(error.contains("args.timeout_ms"), "{error}");
+    }
     client.cancel().await.unwrap();
 }

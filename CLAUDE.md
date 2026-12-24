@@ -81,6 +81,7 @@ Not automated, still required, in English and Chinese alike:
   - `src/manager.rs` — owns all sessions; refuses to open a port twice
   - `src/addresses.rs` — this computer's IPv4 addresses, best first, and where a TCP server or
     UDP socket can be reached (logged when it opens)
+  - `src/baud.rs` — finds a device's baud rate by listening; only reports, the user picks
   - `src/names.rs` — port names the user keeps (`ports.json`): a device is found by its USB
     serial number, or by its USB socket when that is not unique; unmatched names stay unbound,
     and lost sessions follow named devices to new port numbers
@@ -113,8 +114,8 @@ Not automated, still required, in English and Chinese alike:
   - `tests/modem_lrzsz.rs` — XMODEM / YMODEM against lrzsz's `rx` / `rb` over socat (Linux only)
 - `crates/serialbot-cli` — `serialbot-cli`, the terminal front end
   - `src/lib.rs` — `run(args, Context)`: commands get output, language and devices passed in
-  - `src/commands/` — one file per subcommand (`ports`, `send`, `monitor`, `signal`, `open`, `run`,
-    `mcp`: `mcp serve` asks in the terminal, `mcp stdio` bridges to it or the app)
+  - `src/commands/` — one file per subcommand (`ports`, `send`, `monitor`, `signal`, `baud`,
+    `open`, `run`, `mcp`: `mcp serve` asks in the terminal, `mcp stdio` bridges to it or the app)
   - `src/config.rs` — `cli.json` (MCP token and port) next to the app's settings; the app's
     `mcp.json`, also in the Store version's folder
   - `src/via_app.rs` — `app:` ports: a port the app holds, used through its MCP server
@@ -149,12 +150,14 @@ Not automated, still required, in English and Chinese alike:
     `lib.rs` only forwards IPC calls to it
   - `src-tauri/src/mcp.rs` — embedded MCP server on the same `SessionManager`
     (settings in `mcp.json` via `settings.rs`, status events to every window)
+  - `src-tauri/src/baud.rs` — baud rate searches in the background, one per session
   - `src-tauri/src/frames.rs` — decoders per session, protocol and language for the frames
     window, fed from the log; the newest 50 000 frames, read by number (user protocols come from
     `protocols/` in the config folder, read again when the file changes)
   - `src-tauri/src/watch.rs` — change detection; the window gets `sessions-changed` /
     `log-changed` events and reads new entries itself (no IPC polling)
   - `src/terminal.ts` — log entries to display lines (text/hex, line breaks, UTF-8)
+  - `src/garble.ts` — notices garbled data, for the dot on the baud rate button
   - `src/commands.ts` — saved command groups (local storage) and the in-order runner
   - `src/FramesWindow.tsx` — the frames window (`#frames`): session and protocol, one row per
     message, its fields and bytes, number fields plotted; `components/ProtocolEditor.tsx` edits a

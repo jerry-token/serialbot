@@ -8,6 +8,7 @@ import { pinnedSession } from "../src/api";
 import { FramesWindow } from "../src/FramesWindow";
 import type {
   Backend,
+  BaudStatus,
   SequenceStatus,
   DecodedFrame,
   McpStatus,
@@ -99,6 +100,30 @@ const sequence: SequenceStatus = {
   deviceGone: false,
 };
 
+const baudCase = new URLSearchParams(location.search).get("baud");
+if (baudCase !== null) open = true;
+let baudPolls = 0;
+const sample = "[00:00:12.345,678] <inf> sensor: temperature=24.31 humidity=51.8 pressure=1013";
+const baudStatus: BaudStatus = {
+  running: false,
+  finished: true,
+  current: 115200,
+  trying: null,
+  heard: baudCase === "silent" ? 0 : 1_234_567,
+  guesses:
+    baudCase === "sure"
+      ? [{ baudRate: 1_500_000, sure: true, score: 100, sample }]
+      : baudCase === "unsure"
+        ? [1_500_000, 921_600, 115_200].map((baudRate) => ({
+            baudRate,
+            sure: false,
+            score: 80,
+            sample: sample.replaceAll(" ", "_"),
+          }))
+        : [],
+  error: null,
+};
+
 const STATUSES = ["ok", "badChecksum", "incomplete", "unknown"] as const;
 const frames: DecodedFrame[] = Array.from({ length: 40 }, (_, i) => ({
   seq: i,
@@ -170,6 +195,13 @@ const fake: Record<string, unknown> = {
     });
     const entries = logRead
       ? []
+      : baudCase === "garbled"
+        ? [
+            {
+              ...text(0, ""),
+              data: Array.from({ length: 2000 }, (_, i) => [0x00, 0xf8, 0x80, 0x9e][i % 4]),
+            },
+          ]
       : busy
         ? [big("rx", 0, 987_654), big("tx", 1, 123_456)]
         : textLines
@@ -225,6 +257,19 @@ const fake: Record<string, unknown> = {
   }),
   captureStatus: async () => ({ running: false }),
   repeatStatus: async () => ({ running: false, sent: 0 }),
+  // `?baud=sure|unsure|noise|silent|garbled`: how a search ends, or a log of noise.
+  startBaudSearch: async () => {
+    baudPolls = 0;
+    return { ...baudStatus, running: true, finished: false, trying: 1_500_000, guesses: [] };
+  },
+  stopBaudSearch: async () => ({ ...baudStatus, finished: false, guesses: [] }),
+  baudSearchStatus: async () => {
+    baudPolls += 1;
+    return baudPolls < 3
+      ? { ...baudStatus, running: true, finished: false, trying: 1_500_000, guesses: [] }
+      : baudStatus;
+  },
+  setBaudRate: async () => {},
   pendingApprovals: async () => [],
   // The editor: a long description and a preview of every frame.
   protocolSource: async () => ({

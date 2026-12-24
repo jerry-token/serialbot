@@ -8,6 +8,7 @@
 //! mode all talk to the device only through this crate.
 
 pub mod addresses;
+pub mod baud;
 pub mod clock;
 pub mod encoding;
 pub mod hex;

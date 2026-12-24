@@ -107,6 +107,18 @@ pub struct Strings {
     pub empty_data: &'static str,
     /// Said after a busy port; `{}` is the port.
     pub busy_app: &'static str,
+    /// `baud`: listening has begun; how to make a quiet device talk.
+    pub baud_listening: &'static str,
+    /// `baud`: only possibilities were found; they follow.
+    pub baud_unsure: &'static str,
+    /// `baud`: the device sent nothing.
+    pub baud_silent: &'static str,
+    /// `baud`: data came, but was noise at every rate.
+    pub baud_noise: &'static str,
+    /// `baud`: stopped with Ctrl+C before anything was found.
+    pub baud_cancelled: &'static str,
+    /// `baud app:…`: the search needs the port itself; `{}` is the port.
+    pub baud_not_app: &'static str,
     /// `--field` without `--frame`.
     pub field_needs_frame: &'static str,
     /// Interactive terminal texts.
@@ -456,6 +468,12 @@ static EN: Strings = Strings {
     other: "other",
     cannot_list: "cannot list the serial ports",
     cannot_open: "cannot open",
+    baud_listening: "Listening at the common baud rates. If the device is quiet, make it send something now, for example by resetting it. Ctrl+C stops.",
+    baud_unsure: "No rate is certain. These are possible:",
+    baud_silent: "the device sent nothing. Make it send while this runs, for example by resetting it, and check the TX wire and GND",
+    baud_noise: "data came in, but none of the common rates makes sense of it. Check GND, the signal level and the frame format (--data, --parity, --stop); a binary protocol cannot be recognised",
+    baud_cancelled: "stopped before a rate was found",
+    baud_not_app: "{} is open in SerialBot. Use the detect button there, or close the port there first",
     disconnected: "the device went away",
     step_failed: "a step failed",
     no_match: "no reply matched within the timeout",
@@ -581,6 +599,23 @@ static EN: Strings = Strings {
             "monitor.decode",
             "Show one line per message instead of bytes (✓ for a good checksum; --json gives the fields): modbus-rtu, slcan, a protocol file in the protocols folder, or a .toml file",
         ),
+        (
+            "baud",
+            "Find a device's baud rate by listening at the common rates; sends nothing. Prints the rate if it is certain (exit code 0), otherwise the possibilities (exit code 1)",
+        ),
+        (
+            "baud.port",
+            "Serial port (/dev/ttyUSB0, COM3) or a port name given in the app",
+        ),
+        ("baud.baud", "The rate to try first"),
+        ("baud.data", "Data bits (5-8)"),
+        ("baud.parity", "Parity"),
+        ("baud.stop", "Stop bits (1 or 2)"),
+        ("baud.flow", "Flow control"),
+        ("baud.dtr", "DTR level right after opening"),
+        ("baud.rts", "RTS level right after opening"),
+        ("baud.timeout", "Give up after this long (30s, 1500ms)"),
+        ("baud.json", "Print the result as one JSON object"),
         (
             "signal",
             "Set DTR/RTS, send a BREAK or run a reset sequence within one open, then show the line levels",
@@ -802,6 +837,12 @@ static ZH: Strings = Strings {
     other: "其他",
     cannot_list: "无法列出串口",
     cannot_open: "无法打开",
+    baud_listening: "正在依次试听常用波特率。如果设备没有输出，请现在让它发数据，比如按一下复位键。按 Ctrl+C 停止。",
+    baud_unsure: "没有能确定的波特率，下面几个有可能：",
+    baud_silent: "没有收到任何数据。请在探测期间让设备发数据（比如按一下复位键），并检查 TX 线和 GND",
+    baud_noise: "收到了数据，但常用波特率都解不出有意义的内容。请检查 GND、信号电平和帧格式（--data、--parity、--stop）；二进制协议无法识别",
+    baud_cancelled: "还没找到波特率就停止了",
+    baud_not_app: "{} 已在 SerialBot 中打开。请用 App 里的探测按钮，或先在 App 里关闭它",
     disconnected: "设备已断开",
     step_failed: "步骤执行失败",
     no_match: "超时内没有收到匹配的回复",
@@ -921,6 +962,23 @@ static ZH: Strings = Strings {
             "monitor.decode",
             "按消息逐行显示，不显示原始字节（校验正确显示 ✓；配合 --json 输出字段）：modbus-rtu、slcan、protocols 文件夹里的协议文件，或一个 .toml 文件",
         ),
+        (
+            "baud",
+            "依次试听常用波特率，找出设备的波特率；不会发送任何数据。能确定时输出波特率（退出码 0），否则列出可能的几个（退出码 1）",
+        ),
+        (
+            "baud.port",
+            "串口（/dev/ttyUSB0、COM3），或在 App 里起的名字",
+        ),
+        ("baud.baud", "最先试的波特率"),
+        ("baud.data", "数据位（5-8）"),
+        ("baud.parity", "校验位"),
+        ("baud.stop", "停止位（1 或 2）"),
+        ("baud.flow", "流控"),
+        ("baud.dtr", "打开后立即设置的 DTR 电平"),
+        ("baud.rts", "打开后立即设置的 RTS 电平"),
+        ("baud.timeout", "超过这么久就停止（30s、1500ms）"),
+        ("baud.json", "用一个 JSON 对象输出结果"),
         (
             "signal",
             "在一次打开内设置 DTR/RTS、发送 BREAK 或执行复位时序，然后显示各信号线电平",

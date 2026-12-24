@@ -65,6 +65,14 @@ export const TagIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** A gauge: finding the baud rate. */
+export const GaugeIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4.5 18a9 9 0 1 1 15 0M12 13l4-4.5" />
+    <circle cx="12" cy="13" r="1.3" />
+  </Svg>
+);
+
 export const ChevronIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M6 9l6 6 6-6" />
