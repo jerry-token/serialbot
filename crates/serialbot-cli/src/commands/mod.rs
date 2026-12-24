@@ -3,6 +3,7 @@
 //! One module per subcommand. Each takes its parsed arguments and an
 //! [`crate::output::Output`], and talks to devices only through the core.
 
+pub mod baud;
 pub mod mcp;
 pub mod monitor;
 pub mod open;

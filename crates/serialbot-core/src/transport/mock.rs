@@ -92,6 +92,55 @@ pub fn connection_with(
     (connection, MockDevice { tx, state })
 }
 
+/// What a UART set to `read_at` baud makes of `bytes` sent back to back at
+/// `sent_at` baud (8 data bits, no parity, 1 stop bit), bit by bit: a wrong
+/// rate gives the same kind of noise as a real port. A byte whose stop bit
+/// is missing is still delivered, as most drivers do.
+pub fn uart_received(bytes: &[u8], sent_at: u32, read_at: u32) -> Vec<u8> {
+    // The line level during each sent bit, idle (high) before and after.
+    let mut bits = vec![true; 12];
+    for byte in bytes {
+        bits.push(false);
+        bits.extend((0..8).map(|i| byte >> i & 1 == 1));
+        bits.push(true);
+    }
+    bits.extend([true; 12]);
+    // Time is counted in units of 1 / (2 * sent_at * read_at) seconds, so
+    // both bit lengths are whole numbers.
+    let (sent_bit, read_bit) = (2 * u64::from(read_at), 2 * u64::from(sent_at));
+    let end = bits.len() as u64 * sent_bit;
+    let level = |t: u64| {
+        usize::try_from(t / sent_bit)
+            .ok()
+            .and_then(|i| bits.get(i).copied())
+            .unwrap_or(true)
+    };
+    let next_edge = |t: u64| (t / sent_bit + 1) * sent_bit;
+    let mut out = Vec::new();
+    let mut t = 0;
+    while t < end {
+        if level(t) {
+            t = next_edge(t);
+            continue;
+        }
+        // A start bit; it must still be low in its middle.
+        if level(t + read_bit / 2) {
+            t = next_edge(t);
+            continue;
+        }
+        let byte = (0..8).fold(0u8, |byte, i| {
+            byte | u8::from(level(t + read_bit * (i + 1) + read_bit / 2)) << i
+        });
+        out.push(byte);
+        t += read_bit * 9 + read_bit / 2;
+        // Without a stop bit, wait for the line to rise.
+        while t < end && !level(t) {
+            t = next_edge(t);
+        }
+    }
+    out
+}
+
 /// Device side of a mock connection.
 #[derive(Debug, Clone)]
 pub struct MockDevice {
@@ -108,6 +157,12 @@ impl MockDevice {
             // which case nobody can observe the bytes anyway.
             let _ = self.tx.send(bytes.to_vec());
         }
+    }
+
+    /// Sends `bytes` at `sent_at` baud: the connection receives them as a
+    /// real port at its current rate would (see [`uart_received`]).
+    pub fn send_at(&self, bytes: &[u8], sent_at: u32) {
+        self.send(&uart_received(bytes, sent_at, self.baud_rate()));
     }
 
     /// Returns and clears everything the connection has written so far.
@@ -283,6 +338,27 @@ mod tests {
             out.extend_from_slice(&buf[..n]);
         }
         out
+    }
+
+    #[test]
+    fn a_uart_reads_noise_at_the_wrong_rate() {
+        let text = b"Hello, UART 0123\r\n";
+        assert_eq!(uart_received(text, 115_200, 115_200), text);
+        // A few percent off is within a UART's tolerance.
+        assert_eq!(uart_received(text, 115_200, 117_000), text);
+        for wrong in [9600, 57_600, 230_400, 921_600] {
+            assert_ne!(uart_received(text, 115_200, wrong), text, "{wrong}");
+        }
+        // Twice too fast, each bit is seen twice: 0x55 sent LSB first.
+        assert_eq!(uart_received(&[0xFF], 9600, 19_200), [0xFE]);
+        let (mut c, d) = connection("m", T);
+        d.send_at(text, 115_200);
+        assert_eq!(read_all(&mut *c.reader, text.len()), text);
+        c.control.set_baud_rate(9600).unwrap();
+        d.send_at(text, 115_200);
+        let mut buf = [0; 64];
+        let n = c.reader.read(&mut buf).unwrap();
+        assert_ne!(&buf[..n], text);
     }
 
     #[test]

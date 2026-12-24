@@ -61,6 +61,7 @@ SerialBot 补上的就是这一环，让 Agent 直接面对设备：
 - 🌐 除了串口，还支持 TCP 客户端、TCP 服务端（可同时连多个客户端，发送时发给所有客户端，日志里标明谁发的）和 UDP，在连接栏最左边选择类型。「本机地址」会列出其他设备可以连接的地址，主机栏也会提示本机地址和用过的地址。
 - 🔁 拔掉串口再插上，会话自动接上；串口列表随插拔刷新。
 - 🏷️ **串口名字**：用串口列表旁的 🏷 按钮给串口起名，比如「主机」。串口号变了，名字仍然跟着设备：SerialBot 按 USB 序列号认出设备；没有唯一序列号的转换器（多数 CH340 板子）则按所插的 USB 口来认，HUB 也算在内。标签和窗口会显示这个名字；会话丢了设备，会按新的串口号重新打开；AI 和 `serialbot-cli` 都能用名字打开串口。名字对不上时，SerialBot 不会乱套：两个设备报告同一个序列号，或者原来的 USB 口上换了别的设备，名字都会先空着，等你重新指定。
+- 🔍 **波特率探测**：日志里是乱码时，点波特率旁边的仪表按钮，SerialBot 会依次试听常用波特率，列出每个可能的波特率下听到的内容。只有你点了才会开始，过程中不向设备发送任何数据，在你选定之前也不会改波特率。SerialBot 能认出文本和 Modbus RTU；平时不主动发数据的设备，需要在探测期间复位一下，或用别的办法让它发数据。
 - 🎛️ DTR / RTS 开关，CTS / DSR / RI / CD 指示灯，**BRK** 发送 BREAK，**⏱** 执行带时间的 DTR/RTS 时序（例如复位脉冲 `DTR=0 RTS=1, 100, RTS=0`），每次变化都记在日志里。
 
 **接收**
@@ -253,6 +254,7 @@ serialbot-cli monitor /dev/ttyUSB0 --until 'boot ok'  # 只接收（文本、--h
 serialbot-cli monitor /dev/ttyUSB0 --decode modbus-rtu # 每条消息一行（或 slcan、自定义 .toml）
 serialbot-cli send /dev/ttyUSB0 --frame template:modbus-requests --field slave=1 --field function=3 --field register=0 --field 'count or value=2'  # 按字段组帧，自动算 CRC
 serialbot-cli signal /dev/ttyUSB0 dtr=0 100ms dtr=1   # DTR/RTS 时序、BREAK
+serialbot-cli baud /dev/ttyUSB0                       # 试听并找出波特率；能确定时把它打印出来
 serialbot-cli monitor app:COM3                        # 通过 App 使用它已打开的串口
 serialbot-cli run /dev/ttyUSB0 boot.txt               # 脚本：send、expect、wait、dtr、rts、mark……
 serialbot-cli run /dev/ttyUSB0 boot.txt --runs 100  # 跑 100 轮后打印统计（--keep-going）
@@ -298,6 +300,7 @@ serialbot-cli mcp serve                               # 不打开 App 也能运�
 - [x] 帧解析：Modbus RTU、SLCAN，以及用 TOML 描述的自定义协议
 - [x] 按字段值组帧：App、终端和 AI 都能用
 - [x] 跟着设备走的串口名字
+- [x] 波特率探测：App、终端和 AI 都能用
 - [ ] 内置 AI 助手「小波」
 - [ ] JS 脚本
 - [ ] BLE

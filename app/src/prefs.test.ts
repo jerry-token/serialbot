@@ -40,6 +40,7 @@ describe("preferences", () => {
       maxLines: 200_000,
       alwaysOnTop: true,
       ttySendBar: true,
+      baudHint: false,
     };
     savePrefs(storage, prefs);
     expect(loadPrefs(storage)).toEqual(prefs);
@@ -64,6 +65,7 @@ describe("preferences", () => {
       maxLines: 1_000,
       alwaysOnTop: false,
       ttySendBar: false,
+      baudHint: true,
     });
     expect(normalize({ fontSize: Number.NaN, maxLines: 5e9 })).toMatchObject({
       fontSize: DEFAULT_PREFS.fontSize,

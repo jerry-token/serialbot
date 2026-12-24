@@ -14,6 +14,7 @@
 //! on. `approvals-changed` carries the queue of agent actions waiting for
 //! the user (see [`approval`]).
 
+pub mod baud;
 pub mod cli;
 pub mod commands;
 pub mod fonts;
@@ -58,6 +59,7 @@ const PORT_TICKS: u32 = 120;
 )]
 mod ipc {
     use super::approval::{ApprovalRequest, Approvals, Decision};
+    use super::baud::BaudStatus;
     use super::commands::{
         AppState, LogChunk, OpenRequest, PortDto, SessionDto, SignalStep, SignalsDto,
     };
@@ -217,6 +219,39 @@ mod ipc {
         id: u32,
     ) -> Result<CaptureStatus, String> {
         Ok(state.capture_status(id))
+    }
+
+    #[tauri::command(async)]
+    pub(crate) fn start_baud_search(
+        state: tauri::State<'_, AppState>,
+        id: u32,
+    ) -> Result<BaudStatus, String> {
+        state.start_baud_search(id)
+    }
+
+    #[tauri::command(async)]
+    pub(crate) fn stop_baud_search(
+        state: tauri::State<'_, AppState>,
+        id: u32,
+    ) -> Result<BaudStatus, String> {
+        Ok(state.stop_baud_search(id))
+    }
+
+    #[tauri::command(async)]
+    pub(crate) fn baud_search_status(
+        state: tauri::State<'_, AppState>,
+        id: u32,
+    ) -> Result<BaudStatus, String> {
+        Ok(state.baud_search_status(id))
+    }
+
+    #[tauri::command(async)]
+    pub(crate) fn set_baud_rate(
+        state: tauri::State<'_, AppState>,
+        id: u32,
+        baud_rate: u32,
+    ) -> Result<(), String> {
+        state.set_baud_rate(id, baud_rate)
     }
 
     #[tauri::command(async)]
@@ -655,6 +690,10 @@ pub fn run() -> Result<(), tauri::Error> {
             ipc::start_capture,
             ipc::stop_capture,
             ipc::capture_status,
+            ipc::start_baud_search,
+            ipc::stop_baud_search,
+            ipc::baud_search_status,
+            ipc::set_baud_rate,
             ipc::start_repeat,
             ipc::stop_repeat,
             ipc::repeat_status,

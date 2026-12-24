@@ -22,6 +22,8 @@ describe("help page", () => {
       s.protocolFiles,
       s.mcpConfigFor.replace(/[:：]$/, ""),
       s.autoReconnect,
+      s.detectBaud,
+      s.baudStart,
       s.repeat,
       s.copyForAi,
       s.sendFile.replace(/^Send a file$/, "Send file"),

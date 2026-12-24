@@ -69,6 +69,8 @@ pub enum Command {
     Monitor(MonitorArgs),
     /// Set DTR/RTS, send a BREAK or run a reset sequence.
     Signal(SignalArgs),
+    /// Find a device's baud rate by listening.
+    Baud(BaudArgs),
     /// The interactive terminal.
     Open(OpenArgs),
     /// The full-screen terminal: several sessions side by side.
@@ -637,6 +639,20 @@ pub struct SignalArgs {
     /// Send a BREAK of this length last.
     #[arg(long = "break", value_parser = parse_duration, value_name = "DURATION")]
     pub r#break: Option<Duration>,
+}
+
+/// Options of `baud`.
+#[derive(Debug, Args)]
+pub struct BaudArgs {
+    /// Port and its settings; `--baud` is the rate tried first.
+    #[command(flatten)]
+    pub port: PortArgs,
+    /// Give up after this long.
+    #[arg(long, value_parser = parse_duration, default_value = "30s", value_name = "DURATION")]
+    pub timeout: Duration,
+    /// The result as one JSON object.
+    #[arg(long)]
+    pub json: bool,
 }
 
 /// `name=value` of `send --field`; the value may contain `=` and be empty.

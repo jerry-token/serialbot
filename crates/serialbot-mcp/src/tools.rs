@@ -777,6 +777,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         r#"{"port":"COM5","name":"host"}"#,
     ),
     (
+        "port.detect_baud",
+        "Find the baud rate when received text is garbled: listens at the common rates for up to timeout_ms (1000 to 60000, default 30000), sends nothing, and leaves the rate as it was. Returns guesses, best first, each with sure and a sample of the text; then use session.configure. Needs the device to be sending: with heard_bytes 0, make it talk (reset it, for example) while this runs.",
+        r#"{"session":"s1","timeout_ms":30000}"#,
+    ),
+    (
         "io.break",
         "Hold a BREAK condition on the line for ms milliseconds (1 to 5000, default 250).",
         r#"{"session":"s1","ms":250}"#,
@@ -1635,10 +1640,56 @@ impl SerialTools {
                 .await?;
                 serde_json::json!({ "break_ms": ms })
             }
+            "port.detect_baud" => {
+                let ms = match arg("timeout_ms") {
+                    serde_json::Value::Null => 30_000,
+                    v => v
+                        .as_u64()
+                        .filter(|ms| (1000..=60_000).contains(ms))
+                        .ok_or("args.timeout_ms must be a whole number from 1000 to 60000")?,
+                };
+                self.ask(
+                    "command.call port.detect_baud",
+                    Some(&session),
+                    "",
+                    "listen at other baud rates; nothing can be sent meanwhile".into(),
+                )
+                .await?;
+                let manager = Arc::clone(&self.manager);
+                let timing = serialbot_core::baud::Timing {
+                    limit: Duration::from_millis(ms),
+                    ..Default::default()
+                };
+                let report = blocking(move || {
+                    let never = std::sync::atomic::AtomicBool::new(false);
+                    manager
+                        .detect_baud(id, &timing, &never, &mut |_| {}, Actor::Ai)
+                        .map_err(|e| e.to_string())
+                })
+                .await?;
+                detected(&report)
+            }
             other => return Err(format!("unknown command {other:?}; see command.list")),
         };
         Ok(Json(CallOut { result }))
     }
+}
+
+/// The result of `port.detect_baud`.
+fn detected(report: &serialbot_core::baud::Report) -> serde_json::Value {
+    let guesses: Vec<serde_json::Value> = report
+        .guesses
+        .iter()
+        .map(|g| {
+            serde_json::json!({
+                "baud_rate": g.baud_rate,
+                "sure": g.sure,
+                "score": g.score,
+                "sample": g.sample,
+            })
+        })
+        .collect();
+    serde_json::json!({ "guesses": guesses, "heard_bytes": report.heard })
 }
 
 /// Scans the log for `log.query`.

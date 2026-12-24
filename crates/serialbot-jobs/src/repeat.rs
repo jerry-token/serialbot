@@ -15,7 +15,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use serialbot_core::Session;
+use serialbot_core::{Session, session::SessionError};
 
 /// Shortest accepted interval.
 pub const MIN_INTERVAL_MS: u64 = 1;
@@ -157,14 +157,19 @@ fn run(
         if *lock(&stop.0) {
             break;
         }
-        if let Err(e) = session.write(data) {
-            lock(status).error = Some(e.to_string());
-            break;
-        }
-        let sent = {
-            let mut s = lock(status);
-            s.sent += 1;
-            s.sent
+        let sent = match session.write(data) {
+            Ok(_) => {
+                let mut s = lock(status);
+                s.sent += 1;
+                s.sent
+            }
+            // An AI agent may look for the baud rate meanwhile: the sends
+            // due during that are left out, and the rest go on.
+            Err(SessionError::Detecting) => lock(status).sent,
+            Err(e) => {
+                lock(status).error = Some(e.to_string());
+                break;
+            }
         };
         if count.is_some_and(|c| sent >= c) {
             break;
@@ -206,6 +211,28 @@ mod tests {
         )
         .unwrap();
         (Arc::new(session), device)
+    }
+
+    #[test]
+    fn sends_pause_while_the_baud_rate_is_detected() {
+        use serialbot_core::log::Actor;
+        use std::sync::atomic::AtomicBool;
+
+        let (s, _device) = session();
+        let r = Repeaters::default();
+        r.start(1, Arc::clone(&s), b"x".to_vec(), 5, None).unwrap();
+        wait_until(|| r.status(1).sent > 0);
+        let timing = serialbot_core::baud::Timing {
+            limit: Duration::from_millis(150),
+            ..Default::default()
+        };
+        let go = AtomicBool::new(false);
+        s.detect_baud(115_200, &timing, &go, &mut |_| {}, Actor::Ai)
+            .unwrap();
+        let before = r.status(1);
+        assert!(before.running && before.error.is_none(), "{before:?}");
+        wait_until(|| r.status(1).sent > before.sent);
+        r.stop(1);
     }
 
     fn wait_until(check: impl Fn() -> bool) {

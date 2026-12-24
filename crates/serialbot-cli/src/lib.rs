@@ -158,6 +158,7 @@ where
         }
         Command::Send(a) => commands::send::run(a, &ctx.manager, protocols.as_deref(), &mut out),
         Command::Signal(a) => commands::signal::run(a, &ctx.manager, &mut out),
+        Command::Baud(a) => commands::baud::run(a, &ctx.manager, &ctx.interrupted, &mut out),
         Command::Mcp(m) => {
             let env = McpEnv {
                 manager: &ctx.manager,

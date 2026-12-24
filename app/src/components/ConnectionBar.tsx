@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Jerry. SerialBot: https://github.com/jerry-token/serialbot
-import type { FlowControl, LocalAddress, Parity, PortInfo, PortName } from "../api";
+import type { BaudStatus, FlowControl, LocalAddress, Parity, PortInfo, PortName } from "../api";
 import { portLabel, portTitle } from "../api";
 import { CONNECTION_KINDS, type ConnectionKind } from "../endpoint";
 import { useState } from "react";
 import { addressWithPort, hostOptions } from "../hosts";
 import type { Strings } from "../i18n";
-import { ChevronIcon, RefreshIcon, TagIcon } from "./icons";
+import { BaudPanel } from "./BaudPanel";
+import { ChevronIcon, GaugeIcon, RefreshIcon, TagIcon } from "./icons";
 import { PortNamePanel } from "./PortNamePanel";
 import { Popover } from "./Popover";
 
@@ -67,6 +68,22 @@ interface Props {
   onRemoveName: (name: string) => Promise<void>;
   /** Loads the saved names again (when the name panel opens). */
   onLoadNames: () => void;
+  /** Finding the baud rate of the port shown here. */
+  baud: BaudSearch;
+}
+
+/** The baud rate button and its panel; see {@link BaudPanel}. */
+export interface BaudSearch {
+  status: BaudStatus | null;
+  error: string | null;
+  /** Why the button has a dot: garbled data, or a search that ended. */
+  news: "garbled" | "ready" | null;
+  remind: boolean;
+  onStart: () => void;
+  onCancel: () => void;
+  onUse: (baudRate: number) => void;
+  onRemind: (on: boolean) => void;
+  onSeen: () => void;
 }
 
 /**
@@ -139,7 +156,7 @@ function LocalAddressList(props: {
  * endpoints; then open/close.
  */
 export function ConnectionBar(props: Props) {
-  const { t, ports, settings, onChange, connected, busy } = props;
+  const { t, ports, settings, onChange, connected, busy, baud } = props;
   const set = <K extends keyof PortSettings>(key: K, value: PortSettings[K]) =>
     onChange({ ...settings, [key]: value });
   const selected = ports.find((p) => p.path === settings.port) ?? null;
@@ -218,6 +235,44 @@ export function ConnectionBar(props: Props) {
               <option key={rate} value={rate} />
             ))}
           </datalist>
+          <Popover
+            label={t.detectBaud}
+            title={
+              baud.news === "garbled"
+                ? t.baudGarbled
+                : baud.news === "ready"
+                  ? t.baudReady
+                  : baud.status?.running
+                    ? t.baudTrying(baud.status.trying ?? baud.status.current)
+                    : t.detectBaud
+            }
+            className={`icon-button baud-button${baud.status?.running ? " searching" : ""}`}
+            disabled={settings.port === ""}
+            button={
+              <>
+                <GaugeIcon size={16} />
+                {baud.news !== null && <span className="badge-dot" />}
+              </>
+            }
+          >
+            {(close) => (
+              <BaudPanel
+                t={t}
+                connected={connected}
+                status={baud.status}
+                error={baud.error}
+                onStart={baud.onStart}
+                onCancel={baud.onCancel}
+                onUse={(rate) => {
+                  close();
+                  baud.onUse(rate);
+                }}
+                remind={baud.remind}
+                onRemind={baud.onRemind}
+                onSeen={baud.onSeen}
+              />
+            )}
+          </Popover>
           <Popover
             label={t.frameSettings}
             className="frame-button"

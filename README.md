@@ -61,6 +61,7 @@ You stay in charge. Every change to a port needs your approval, and every line t
 - 🌐 TCP client, TCP server (several clients at once; sending goes to all of them, and the log shows who sent what) and UDP besides serial ports; pick the type at the left of the connection bar. "This computer's addresses" lists the addresses other devices can reach, and the host field suggests them and hosts used before.
 - 🔁 Unplug and replug the adapter and the session carries on; the port list follows hot-plug.
 - 🏷️ **Port names**: give a port a name such as `host` with 🏷 next to the port list. The name follows the device when its port number changes: SerialBot knows a device by its USB serial number, or, for adapters without a unique one (most CH340 boards), by the USB socket it is plugged in, hubs included. Tabs and windows show the name, a session that loses its device reopens it under its new port number, and AI agents and `serialbot-cli` open the port by name. SerialBot never gives a name to a port it does not match: when two devices report the same serial number, or another device sits in the socket, the name waits until you name the port again.
+- 🔍 **Baud rate detection**: when the log shows garbled text, the gauge button next to the baud box listens at the common rates and shows what the device sends at each likely one. It starts only on your click, sends nothing to the device, and leaves the rate alone until you pick one. SerialBot recognises text and Modbus RTU; a device that sends nothing by itself needs a reset or another nudge during the search.
 - 🎛️ DTR / RTS switches, CTS / DSR / RI / CD lamps, **BRK** for a BREAK, and **⏱** for a timed DTR/RTS sequence such as `DTR=0 RTS=1, 100, RTS=0` (a reset pulse). Every change is marked in the log.
 
 **Receive**
@@ -253,6 +254,7 @@ serialbot-cli monitor /dev/ttyUSB0 --until 'boot ok'  # receive only (text, --he
 serialbot-cli monitor /dev/ttyUSB0 --decode modbus-rtu # one line per message (slcan, or your .toml)
 serialbot-cli send /dev/ttyUSB0 --frame template:modbus-requests --field slave=1 --field function=3 --field register=0 --field 'count or value=2'  # build a frame, CRC worked out
 serialbot-cli signal /dev/ttyUSB0 dtr=0 100ms dtr=1   # DTR/RTS steps, BREAK
+serialbot-cli baud /dev/ttyUSB0                       # find the baud rate by listening; prints it if it is certain
 serialbot-cli monitor app:COM3                        # a port the app has open, through the app
 serialbot-cli run /dev/ttyUSB0 boot.txt               # a script: send, expect, wait, dtr, rts, mark …
 serialbot-cli run /dev/ttyUSB0 boot.txt --runs 100  # 100 runs, then the tally (--keep-going)
@@ -298,6 +300,7 @@ serialbot-cli mcp serve                               # MCP server without the a
 - [x] Frame decoding: Modbus RTU, SLCAN and your own protocols in TOML
 - [x] Frame building from field values, in the app, the terminal and for AI
 - [x] Port names that follow the device
+- [x] Baud rate detection, in the app, the terminal and for AI
 - [ ] Built-in AI assistant "Bo"
 - [ ] JS scripts
 - [ ] BLE
