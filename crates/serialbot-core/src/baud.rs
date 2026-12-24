@@ -463,7 +463,7 @@ mod tests {
     use crate::transport::mock::uart_received;
 
     const QUICK: Timing = Timing {
-        limit: Duration::from_millis(1500),
+        limit: Duration::from_secs(20),
         settle: Duration::ZERO,
         dwell: Duration::from_millis(3),
         promising: Duration::from_millis(6),
@@ -672,16 +672,25 @@ mod tests {
             says: None,
             ..Device::new(0, b"")
         };
+        // Every rate, and then again: cancelled in the second round, as how
+        // many rates fit into a fixed time depends on the machine.
         let go = AtomicBool::new(false);
+        let mut seen = Vec::new();
+        let report = detect(&mut device, 9600, &QUICK, &go, &mut |p| {
+            seen.push(p);
+            go.store(seen.len() > RATES.len(), Ordering::SeqCst);
+        })
+        .unwrap();
+        assert!(report.cancelled && report.guesses.is_empty() && report.heard == 0);
+        assert_eq!(seen[RATES.len()].baud_rate, 9600);
+        // Left alone, it ends when the time is up.
         let timing = Timing {
-            limit: Duration::from_millis(200),
+            limit: Duration::from_millis(50),
             ..QUICK
         };
-        let mut seen = Vec::new();
-        let report = detect(&mut device, 9600, &timing, &go, &mut |p| seen.push(p)).unwrap();
+        let go = AtomicBool::new(false);
+        let report = detect(&mut device, 9600, &timing, &go, &mut |_| {}).unwrap();
         assert_eq!(report, Report::default());
-        // Every rate, and then again.
-        assert!(device.tried.len() > RATES.len(), "{}", device.tried.len());
         assert_eq!(
             seen[0],
             Progress {
