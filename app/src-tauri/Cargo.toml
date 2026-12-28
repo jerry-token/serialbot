@@ -32,6 +32,10 @@ open = "5"
 tokio = { workspace = true, features = ["net", "sync", "time", "rt"] }
 tokio-util.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+tauri = { workspace = true, features = ["tray-icon"] }
+winreg = "0.56"
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "io-util"] }
 rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }

@@ -34,6 +34,16 @@ export type Parity = "none" | "odd" | "even";
 export type FlowControl = "none" | "software" | "hardware";
 export type SessionStateName = "open" | "disconnected" | "closed" | "failed";
 
+/** Windows reads the tray settings before it creates the main window. */
+export interface TrayPreferences {
+  startHidden: boolean;
+  closeToTray: boolean;
+  /** Absent for Store installs or when another copy owns the login entry. */
+  launchAtLogin?: boolean;
+}
+
+export type TrayChange = { startHidden: boolean } | { closeToTray: boolean } | { launchAtLogin: boolean };
+
 /** One of this computer's IPv4 addresses (`local_addresses`). */
 export interface LocalAddress {
   /** The network adapter's name, e.g. "eth0" or "Wi-Fi". */
@@ -538,6 +548,8 @@ export interface Backend {
   closeWindow(): Promise<void>;
   /** This copy: its version, and whether it is a release or from the Store. */
   appInfo(): Promise<AppInfo>;
+  /** Use the main window's language. Only an explicit change writes settings. */
+  trayPreferences?(language: "en" | "zh", change: TrayChange | null): Promise<TrayPreferences>;
   /** GitHub's list of the latest releases (its JSON, unchecked). */
   fetchReleases(): Promise<unknown>;
   /** Opens a SerialBot web link or mail address outside the app (only the help page's links). */
@@ -684,6 +696,7 @@ export const tauriBackend: Backend = {
     listen<McpStatus>("mcp-changed", (event) => handler(event.payload)),
   setAlwaysOnTop: (on) => getCurrentWindow().setAlwaysOnTop(on),
   appInfo: () => invoke("app_info"),
+  trayPreferences: (language, change) => invoke("tray_preferences", { language, change }),
   fetchReleases: async () => {
     const res = await fetch(RELEASES_API, {
       headers: { Accept: "application/vnd.github+json" },

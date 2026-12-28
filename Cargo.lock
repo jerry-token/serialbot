@@ -3876,6 +3876,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tokio",
  "tokio-util",
+ "winreg",
 ]
 
 [[package]]

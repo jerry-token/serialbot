@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Jerry. SerialBot: https://github.com/jerry-token/serialbot
 import { useEffect, useState } from "react";
-import type { FontList } from "../api";
+import type { FontList, TrayChange, TrayPreferences } from "../api";
 import type { AppInfo, Release } from "../update";
 import { AppLogo, GitHubIcon, GlobeIcon, NotesIcon } from "./icons";
 import type { Strings } from "../i18n";
@@ -18,6 +18,9 @@ import {
 interface Props {
   t: Strings;
   prefs: Preferences;
+  tray: TrayPreferences | null;
+  traySave: "idle" | "saving" | "failed";
+  onTrayChange: (change: TrayChange) => void;
   onChange: (prefs: Preferences) => void;
   /** The installed fonts; read when the panel opens. */
   loadFonts: () => Promise<FontList>;
@@ -149,7 +152,9 @@ const LANGUAGES: Array<[Language, string | null]> = [
  * App preferences. Choices apply at once; the number fields apply when
  * they lose focus or Enter is pressed, clamped to their range.
  */
-export function SettingsPanel({ t, prefs, onChange, loadFonts, updates }: Props) {
+export function SettingsPanel({
+  t, prefs, onChange, loadFonts, updates, tray, traySave, onTrayChange,
+}: Props) {
   // With a newer version out, Settings opens on About, where it is offered.
   const [tab, setTab] = useState<Tab>(updates.release ? "about" : "general");
   const [fonts, setFonts] = useState<FontList | null>(null);
@@ -282,6 +287,41 @@ export function SettingsPanel({ t, prefs, onChange, loadFonts, updates }: Props)
         />
         {t.alwaysOnTop}
       </label>
+      {tray && (
+        <>
+          {tray.launchAtLogin !== undefined && (
+            <label>
+              <input
+                type="checkbox"
+                disabled={traySave === "saving"}
+                checked={tray.launchAtLogin}
+                onChange={(e) => onTrayChange({ launchAtLogin: e.target.checked })}
+              />
+              {t.launchAtLogin}
+            </label>
+          )}
+          <label>
+            <input
+              type="checkbox"
+              disabled={traySave === "saving"}
+              checked={tray.startHidden}
+              onChange={(e) => onTrayChange({ startHidden: e.target.checked })}
+            />
+            {t.startHidden}
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              disabled={traySave === "saving"}
+              checked={tray.closeToTray}
+              onChange={(e) => onTrayChange({ closeToTray: e.target.checked })}
+            />
+            {t.closeToTray}
+          </label>
+          <p className="muted">{t.trayHint}</p>
+          {traySave === "failed" && <p role="alert" className="error-text">{t.trayFailed}</p>}
+        </>
+      )}
     </>
   );
   const tabs: Array<[Tab, string]> = [

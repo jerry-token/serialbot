@@ -16,6 +16,7 @@ import type {
   PortName,
   SessionInfo,
   SignalsInfo,
+  TrayChange,
 } from "../src/api";
 import { detectLang } from "../src/i18n";
 import "../src/styles.css";
@@ -219,6 +220,12 @@ const fake: Record<string, unknown> = {
     };
   },
   mcpStatus: async () => mcp,
+  trayPreferences: async (_language: string, change: TrayChange | null) => ({
+    startHidden: false,
+    closeToTray: false,
+    launchAtLogin: false,
+    ...change,
+  }),
   // A release with a newer one out (unless `?latest`): Settings shows its dot.
   appInfo: async () => ({
     version: "0.3.0-beta.16",

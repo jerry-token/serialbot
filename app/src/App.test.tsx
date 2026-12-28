@@ -33,6 +33,8 @@ import type {
   BaudStatus,
   RepeatStatus,
   SessionStateName,
+  TrayChange,
+  TrayPreferences,
   SequenceStatus,
   SignalsInfo,
   PortName,
@@ -671,6 +673,11 @@ class FakeBackend implements Backend {
     this.infoAsked++;
     return this.info;
   }
+  tray: TrayPreferences = { startHidden: false, closeToTray: false, launchAtLogin: false };
+  trayPreferences = vi.fn(async (_language: "en" | "zh", change: TrayChange | null) => {
+    this.tray = { ...this.tray, ...change };
+    return this.tray;
+  });
 
   /** GitHub's answer; an Error is thrown instead. */
   releases: unknown | Error = [];
@@ -3831,6 +3838,48 @@ describe("Terminal mode", () => {
 });
 
 describe("Settings page", () => {
+  it("only changes the requested Windows setting and follows the main window language", async () => {
+    const { backend, user } = setup();
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    const login = await screen.findByLabelText("Start SerialBot when I sign in to Windows");
+    expect(login).not.toBeChecked();
+    expect(backend.trayPreferences).toHaveBeenCalledWith("en", null);
+    await user.click(login);
+    await waitFor(() => expect(login).toBeChecked());
+    expect(backend.trayPreferences).toHaveBeenLastCalledWith("en", { launchAtLogin: true });
+    await user.click(screen.getByLabelText("Start in the system tray"));
+    await user.click(screen.getByLabelText("Hide in the system tray when I close the main window"));
+    expect(backend.tray).toEqual({ startHidden: true, closeToTray: true, launchAtLogin: true });
+    await user.selectOptions(screen.getByLabelText("Language"), "zh");
+    expect(await screen.findByLabelText("登录 Windows 时启动 SerialBot")).toBeChecked();
+    expect(backend.trayPreferences).toHaveBeenLastCalledWith("zh", null);
+  });
+
+  it("hides unavailable login controls and reports a failed write without changing the checkbox", async () => {
+    const backend = new FakeBackend();
+    backend.tray = { startHidden: false, closeToTray: true };
+    const { user } = setup(backend);
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    const start = await screen.findByLabelText("Start in the system tray");
+    expect(screen.queryByLabelText(/sign in to Windows/)).toBeNull();
+    backend.trayPreferences.mockRejectedValueOnce(new Error("read-only"));
+    await user.click(start);
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not save");
+    expect(start).not.toBeChecked();
+    await user.click(start);
+    await waitFor(() => expect(start).toBeChecked());
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("leaves other platforms alone", async () => {
+    const backend = new FakeBackend();
+    backend.info.os = "linux";
+    const { user } = setup(backend);
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.queryByLabelText("Start in the system tray")).toBeNull();
+    expect(backend.trayPreferences).not.toHaveBeenCalled();
+  });
+
   it("applies and remembers the theme, font size, line limit and window placement", async () => {
     const { backend, user, storage } = setup();
     await openPort(user);

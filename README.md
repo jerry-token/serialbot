@@ -181,6 +181,8 @@ Get the file for your system from [Releases](https://github.com/jerry-token/seri
 3. 📤 Type a command in the box at the bottom and press `Enter`. Tick HEX to send bytes such as `01 03 00 00`.
 4. 🎛️ To reset a board, use **DTR / RTS** in the status bar, or **⏱** for a timed sequence.
 
+On Windows, **Settings → General** lets you start in the system tray or hide the main window when you close it. The desktop installer and portable version also let you start SerialBot at sign-in. These options are off by default. While the window is hidden, ports and MCP keep running. The tray icon shows whether MCP is listening and how many serial ports are open. Click it to restore the window, or right-click and choose **Quit SerialBot** to disconnect.
+
 > [!TIP]
 > Keep flow control at "None" unless your board wires CTS. With RTS/CTS on and CTS inactive, nothing gets sent.
 

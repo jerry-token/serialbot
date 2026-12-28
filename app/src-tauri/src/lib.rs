@@ -22,6 +22,8 @@ pub mod frames;
 pub mod links;
 pub mod mcp;
 pub mod settings;
+#[cfg(windows)]
+mod tray;
 pub mod watch;
 
 pub use serialbot_jobs::{export, filesend, repeat, sequence};
@@ -553,6 +555,8 @@ impl Watcher {
                 // Emitting fails only while the window is gone; the window
                 // reloads the full state when it comes back.
                 if let Some(sessions) = changes.sessions {
+                    #[cfg(windows)]
+                    tray::sessions_changed(&handle);
                     let _ = handle.emit("sessions-changed", sessions);
                 }
                 if !changes.logs.is_empty() {
@@ -601,6 +605,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let manager = Arc::clone(state.manager());
     let lister = Arc::clone(state.port_lister());
     let config = app.path().app_config_dir()?;
+    #[cfg(windows)]
+    tray::setup(app, &config);
     let protocols = serialbot_decode::custom::folder(&config);
     state.set_protocols_dir(protocols.clone());
     state.set_names(Arc::new(serialbot_core::names::NameBook::open(
@@ -632,6 +638,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .with_protocols_dir(protocols)
         .with_names(state.names())
         .with_listener(Box::new(move |status| {
+            #[cfg(windows)]
+            tray::mcp_changed(&handle, status.running);
             let _ = handle.emit("mcp-changed", status);
         })),
     );
@@ -654,12 +662,28 @@ pub fn ends_app(label: &str) -> bool {
     label == MAIN_WINDOW
 }
 
-/// Starts the app and blocks until the main window (or the last window)
-/// closes; the MCP server and all ports are closed on exit.
+/// Runs until exit. Hiding the main window in the Windows tray keeps MCP
+/// and open sessions alive. Quitting shuts them down.
 pub fn run() -> Result<(), tauri::Error> {
+    let context = tauri::generate_context!();
+    #[cfg(windows)]
+    let context = {
+        let mut context = context;
+        // Wait for tray setup before showing the main window to avoid a flash.
+        for window in &mut context.config_mut().app.windows {
+            if window.label == MAIN_WINDOW {
+                window.visible = false;
+            }
+        }
+        context
+    };
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .on_window_event(|window, event| {
+            #[cfg(windows)]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                tray::on_close(window, api);
+            }
             if matches!(event, tauri::WindowEvent::Destroyed) && ends_app(window.label()) {
                 window.app_handle().exit(0);
             }
@@ -667,6 +691,8 @@ pub fn run() -> Result<(), tauri::Error> {
         .manage(AppState::with_serial_ports())
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
+            #[cfg(windows)]
+            tray::tray_preferences,
             ipc::list_ports,
             ipc::port_names,
             ipc::set_port_name,
@@ -722,7 +748,7 @@ pub fn run() -> Result<(), tauri::Error> {
             ipc::pending_approvals,
             ipc::answer_approval
         ])
-        .build(tauri::generate_context!())?;
+        .build(context)?;
     app.run(|handle, event| {
         if let tauri::RunEvent::Exit = event {
             handle.state::<Watcher>().stop();

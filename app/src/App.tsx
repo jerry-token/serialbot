@@ -6,6 +6,8 @@ import type {
   McpSettings,
   ApprovalRequest,
   McpStatus,
+  TrayChange,
+  TrayPreferences,
   PortInfo,
   PortName,
   LocalAddress,
@@ -263,9 +265,30 @@ export function App({
   // The version is shown on the help page; it is only asked for there.
   // This copy, and newer releases on GitHub (the main window checks).
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
+  const [tray, setTray] = useState<TrayPreferences | null>(null);
+  const [traySave, setTraySave] = useState<"idle" | "saving" | "failed">("idle");
   useEffect(() => {
     backend.appInfo().then(setAppInfo, () => undefined);
   }, [backend]);
+  useEffect(() => {
+    if (pinned !== null || appInfo?.os !== "windows" || !backend.trayPreferences) return;
+    let current = true;
+    backend.trayPreferences(uiLang, null).then(
+      (value) => { if (current) setTray(value); },
+      () => { if (current) setTray(null); },
+    );
+    return () => { current = false; };
+  }, [appInfo, backend, pinned, uiLang]);
+  const changeTray = async (change: TrayChange) => {
+    if (!backend.trayPreferences || traySave === "saving") return;
+    setTraySave("saving");
+    try {
+      setTray(await backend.trayPreferences(uiLang, change));
+      setTraySave("idle");
+    } catch {
+      setTraySave("failed");
+    }
+  };
   const [update, setUpdate] = useState<UpdateState>(() => loadUpdateState(storage));
   const [checking, setChecking] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -1688,6 +1711,9 @@ export function App({
           <div className="page">
             <SettingsPanel
               t={t}
+              tray={tray}
+              traySave={traySave}
+              onTrayChange={(change) => void changeTray(change)}
               prefs={prefs}
               onChange={setPrefs}
               loadFonts={loadFonts}
